@@ -15,9 +15,11 @@ from typing import Any, Mapping
 import yaml
 from loguru import logger
 
+from .llm.defaults import ROUTE_OUTPUT_TOKENS_BY_PROVIDER
 from .resource_loader import packaged_config_path, packaged_config_yaml
 from .runtime_paths import data_dir
 from .runtime_paths import user_config_dir as default_user_config_dir
+from .secret_store import hydrate_config_secrets
 
 
 def _resolve_env_vars(value: str, env: Mapping[str, str] | None = None) -> str:
@@ -213,7 +215,7 @@ def load_config(
     voisona = config.setdefault("voisona", {})
     voisona["shared_dir"] = voisona.get("shared_dir") or str(runtime_data / "voisona")
     voisona.setdefault("vm_mount", batch.get("voisona_vm_mount", "Z:"))
-    return _resolve_paths(config, path_base)
+    return hydrate_config_secrets(_resolve_paths(config, path_base))
 
 
 def _config_environment(
@@ -360,6 +362,25 @@ def _environment_overrides(env: Mapping[str, str]) -> dict[str, Any]:
             local[target] = value
     if local:
         result.setdefault("llm", {}).setdefault("providers", {})["local"] = local
+
+    local_enabled = first("YOMIAGE_LOCAL_LLM_ENABLED")
+    if local_enabled is not None:
+        result.setdefault("llm", {}).setdefault("providers", {}).setdefault("local", {})[
+            "enabled"
+        ] = local_enabled.lower() in {"1", "true", "yes", "on"}
+
+    llm_provider = first("YOMIAGE_LLM_PROVIDER")
+    if llm_provider is not None:
+        budgets = ROUTE_OUTPUT_TOKENS_BY_PROVIDER.get(llm_provider, {})
+        routes = result.setdefault("llm", {}).setdefault("routes", {})
+        for task, max_output_tokens in budgets.items():
+            routes[task] = {
+                "provider": llm_provider,
+                "max_output_tokens": max_output_tokens,
+            }
+        if not budgets:
+            routes["default"] = {"provider": llm_provider}
+        result["llm"]["fallback"] = {"order": [llm_provider]}
     return result
 
 

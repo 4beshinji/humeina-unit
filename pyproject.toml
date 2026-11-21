@@ -20,6 +20,7 @@ dependencies = [
     "lxml>=5.0",
     "sounddevice>=0.4",
     "python-dotenv>=1.0",
+    "prompt-toolkit>=3.0,<4",
     "trafilatura>=1.8",
     "numpy>=2.4.4",
 ]
