@@ -61,7 +61,7 @@ yomiage batch analyze "https://ncode.syosetu.com/n1234ab/" --mode voicevox --cha
 | --- | --- | --- |
 | `--mode/-m` | 設定値（既定`voicevox`） | `voisona|voicevox|voicepeak` |
 | `--chapters` | なし | `1-5` または `3` |
-| `--output/-o` | `output` | output base directory |
+| `--output/-o` | 設定 `batch.output_dir` → `YOMIAGE_OUTPUT_DIR` → データ領域/`output` | output base directory |
 | `--verbose/-v` | false | 詳細ログ |
 
 ### `yomiage batch synthesize WORK_ID`
@@ -186,7 +186,7 @@ yomiage studio preview script.txt --line 3
 yomiage studio voices --provider voicevox
 ```
 
-`studio synth SCRIPT_FILE` は `.txt/.csv/.json`、`--provider/-p`、`--output/-o`（既定 `output`）、
+`studio synth SCRIPT_FILE` は `.txt/.csv/.json`、`--provider/-p`、`--output/-o`（未指定時は Batch と同じ出力領域）、
 `--format/-f (ymm4|plain)`、`--pause`、`--speaker-map`、`--project/-n`、`--no-cache`、
 `--verbose/-v` を受け取ります。`preview` は `--line/-l`（1-based）、provider、speaker-map、
 verbose、`voices` は provider と verbose を受け取ります。
@@ -210,7 +210,7 @@ Slack は `slack-sdk` extra と `SLACK_BOT_TOKEN`/`SLACK_APP_TOKEN` が必要で
 yomiage slack start
 ```
 
-action は `start`（既定）、option は `--verbose/-v` です。HEMS/MQTT command はありません。
+action は `start`（既定、停止は Ctrl+C）、option は `--verbose/-v` です。`news` / `slack` とも未知の action は終了コード 1 です。HEMS/MQTT command はありません。
 
 ## FastAPI server
 

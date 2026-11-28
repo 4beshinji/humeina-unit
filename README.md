@@ -99,8 +99,8 @@ uv run yomiage batch status <作品ID>                      # 進み具合を見
 uv run yomiage batch retry <作品ID>                       # 失敗した文だけ合成し直す
 ```
 
-成果物は現在のディレクトリの `output/works/{作品ID}/runs/{実行ID}/` に作られます
-（出力先は `-o` で変更できます）。作品 ID はこのパスの `works/` の次の部分です。合成に失敗した文が
+成果物は出力ディレクトリ（既定 `~/.local/share/humeina-unit/output/`）の
+`works/{作品ID}/runs/{実行ID}/` に作られます（出力先は `-o` で変更できます）。作品 ID はこのパスの `works/` の次の部分です。合成に失敗した文が
 残っている間は、欠けた音声を結合しません。詳しくは [Batch パイプライン](docs/batch-pipeline.md)
 を参照してください。
 
@@ -159,8 +159,7 @@ VoiSona Talk・VOICEPEAK・llama.cpp の準備方法は [インストール](doc
 | --- | --- | --- |
 | ユーザー設定・`.env`・プロファイル | `~/.config/humeina-unit/` | `YOMIAGE_USER_CONFIG_DIR` |
 | データ（ブックマークなど） | `~/.local/share/humeina-unit/` | `YOMIAGE_DATA_DIR` |
-| API・SDK の出力（音声・動画） | データディレクトリの `output/` | `YOMIAGE_OUTPUT_DIR` |
-| CLI `batch` の出力 | 現在のディレクトリの `output/` | `batch` の `-o` オプション |
+| 出力（音声・動画） | `~/.local/share/humeina-unit/output/` | `YOMIAGE_OUTPUT_DIR`、`batch` の `-o` |
 
 接続先や secret は `~/.config/humeina-unit/.env` か環境変数で指定します。リポジトリの
 `.env.example` が雛形です。標準設定はパッケージに同梱されています。リポジトリ直下の `config/` は

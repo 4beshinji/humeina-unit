@@ -10,6 +10,11 @@ from . import common
 
 batch_app = typer.Typer(help="バッチ読み上げパイプライン")
 
+OUTPUT_HELP = (
+    "出力ディレクトリ（未指定時は設定 batch.output_dir → YOMIAGE_OUTPUT_DIR → データ領域/output）"
+)
+"""Batch の ``--output`` help。未指定時の解決順は ``BatchEngine`` と一致させる。"""
+
 
 @batch_app.command("analyze")
 def batch_analyze(
@@ -18,7 +23,7 @@ def batch_analyze(
         None, "--mode", "-m", help="voisona / voicevox / voicepeak（未指定時は設定値）"
     ),
     chapters: str | None = typer.Option(None, "--chapters", help="チャプター範囲 (例: 1-5)"),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Phase A: 全文分析してマニフェスト生成."""
@@ -45,7 +50,7 @@ def batch_synthesize(
     mode: str | None = typer.Option(
         None, "--mode", "-m", help="voisona / voicevox / voicepeak（未指定時は設定値）"
     ),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Phase B: マニフェストからバッチ合成."""
@@ -69,7 +74,7 @@ def batch_synthesize(
 @batch_app.command("concat")
 def batch_concat(
     work_id: str = typer.Argument(help="作品ID"),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     fmt: str = typer.Option("wav", "--format", "-f", help="wav / mp3 / flac"),
     cleanup: bool = typer.Option(False, "--cleanup", help="結合後に個別ファイル削除"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
@@ -93,7 +98,7 @@ def batch_run(
         None, "--mode", "-m", help="voisona / voicevox / voicepeak（未指定時は設定値）"
     ),
     chapters: str | None = typer.Option(None, "--chapters", help="チャプター範囲 (例: 1-5)"),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     fmt: str = typer.Option("wav", "--format", "-f", help="wav / mp3 / flac"),
     cleanup: bool = typer.Option(False, "--cleanup", help="結合後に個別ファイル削除"),
     video: bool = typer.Option(False, "--video", help="動画も生成"),
@@ -127,7 +132,7 @@ def batch_run(
 def batch_subtitle(
     work_id: str = typer.Argument(help="作品ID"),
     fmt: str = typer.Option("ass", "--format", "-f", help="ass / srt"),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """字幕ファイル生成."""
@@ -149,7 +154,7 @@ def batch_video(
     style: str = typer.Option(
         "subtitle", "--style", "-s", help="subtitle（字幕） / portrait（立ち絵付き）"
     ),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Phase D: 動画生成."""
@@ -167,7 +172,7 @@ def batch_video(
 @batch_app.command("status")
 def batch_status(
     work_id: str = typer.Argument(help="作品ID"),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """進捗表示."""
@@ -198,7 +203,7 @@ def batch_retry(
     mode: str | None = typer.Option(
         None, "--mode", "-m", help="voisona / voicevox / voicepeak（未指定時は設定値）"
     ),
-    output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
+    output: str | None = typer.Option(None, "--output", "-o", help=OUTPUT_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """失敗した文を再合成."""

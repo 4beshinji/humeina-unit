@@ -25,6 +25,10 @@ def news(
 ) -> None:
     """ニュース読み上げ（optional extra ``news`` が必要）."""
 
+    if action not in {"daily", "check"}:
+        typer.echo(f"Unknown action: {action}（daily / check のいずれか）", err=True)
+        raise typer.Exit(1)
+
     common.require_extra("news", "feedparser")
     common.setup_logging(verbose)
     config = common.load_config()
@@ -34,10 +38,8 @@ def news(
         try:
             if action == "daily":
                 await scheduler.run_daily_summary(output_path=output)
-            elif action == "check":
-                await scheduler.check_urgent()
             else:
-                typer.echo(f"Unknown action: {action}")
+                await scheduler.check_urgent()
         finally:
             await scheduler.close()
 
