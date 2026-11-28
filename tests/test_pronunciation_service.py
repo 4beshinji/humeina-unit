@@ -247,7 +247,7 @@ class _Identity:
     def process_document(self, text):
         return text if isinstance(text, TextDocument) else TextDocument.plain(text)
 
-    def apply(self, document):
+    def apply(self, document, *, work_key=None):
         return document
 
 

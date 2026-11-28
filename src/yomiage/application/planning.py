@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import math
 from collections.abc import Iterable, Mapping
 from contextlib import nullcontext
@@ -33,6 +34,7 @@ from ..core.models import (
 from ..core.plan import CURRENT_SCHEMA_VERSION, UtterancePlan
 from ..core.text import TextDocument
 from ..ports.llm import StructuredLLM
+from ..ports.pronunciation import PronunciationContext
 
 if TYPE_CHECKING:
     from ..batch.manifest import BatchManifest
@@ -69,6 +71,13 @@ _EMOTION_ALIASES = {
 }
 
 
+def _accepts(function: object, name: str) -> bool:
+    try:
+        return name in inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+
+
 def _analysis_llm(analyzer: object) -> StructuredLLM | None:
     """analyzer が公開する LLM Mount を返す。``llm`` を持たない旧 analyzer は LLM 無し。"""
 
@@ -81,7 +90,7 @@ def _analysis_identity(analyzer: object) -> dict:
 
     speech = getattr(analyzer, "speech_settings", None)
     if speech is not None and callable(getattr(speech, "model_dump", None)):
-        identity = {"speech": speech.model_dump(mode="json")}
+        identity = {"speech": speech.identity()}
         pronunciation = getattr(analyzer, "pronunciation", None)
         if callable(getattr(pronunciation, "identity", None)):
             identity["pronunciation"] = pronunciation.identity()
@@ -552,11 +561,18 @@ class UtterancePlanner:
         analyze = analyze_for_plan if callable(analyze_for_plan) else analyzer.analyze_text
         fallback_used = self.analyzer is None
         llm = _analysis_llm(analyzer)
+        extra: dict[str, Any] = {}
+        if source and callable(analyze_for_plan) and _accepts(analyze, "pronunciation_context"):
+            # 同じ取得元の読み回答・作品辞書を再利用する（ADR-0004 §4.1）。
+            extra["pronunciation_context"] = PronunciationContext(
+                work_key=core_identity.pronunciation_work_key(source)
+            )
         async with llm.ensure_job_scope("utterance-plan") if llm is not None else nullcontext():
             analyzed = await analyze(
                 text,
                 known_characters=known_characters,
                 character_db=character_db,
+                **extra,
             )
         plan = self.build(
             analyzed,

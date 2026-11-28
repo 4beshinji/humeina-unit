@@ -10,6 +10,7 @@ from loguru import logger
 from ..core.identity import (
     build_identity,
     fingerprint,
+    pronunciation_work_key,
 )
 from ..llm import LLMBackend
 from ..llm.budgeting import TokenBudget
@@ -247,7 +248,9 @@ class BatchAnalyzer:
                 document,
                 known_characters=char_db.known_names,
                 character_db=char_db,
-                pronunciation_context=PronunciationContext(work_key=work_id, mode="batch"),
+                pronunciation_context=PronunciationContext(
+                    work_key=pronunciation_work_key(url), mode="batch"
+                ),
             )
             documents.append(analyzed.document.to_dict())
             for seg in analyzed:
@@ -280,7 +283,7 @@ class BatchAnalyzer:
         manifest.source_documents = documents
         semantic = {
             "documents": documents,
-            "analysis": self.speech.model_dump(mode="json"),
+            "analysis": self.speech.identity(),
             "strategy": self.analysis_strategy,
             "rules_version": "speech-quality-2",
             "analysis_backend": self._mount.analysis_identity()

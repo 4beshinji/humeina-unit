@@ -1,7 +1,7 @@
 """読み補正（Pronunciation）の port（ADR-0004 §3.4）。
 
 ``PronunciationService`` は具象の TextProcessor・辞書・LLM 提案器を知らず、ここに定義した
-契約だけに依存する。probe・回答ストア・エンジン辞書同期の port は BND-005〜007 で追加する。
+契約だけに依存する。probe・エンジン辞書同期の port は BND-006〜007 で追加する。
 """
 
 from __future__ import annotations
@@ -15,6 +15,8 @@ from ..core.text import TextDocument
 from .llm import TokenBudget
 
 PronunciationMode = Literal["interactive", "batch", "scan"]
+Decision = Literal["pending", "accepted", "rejected"]
+DECISIONS: tuple[Decision, ...] = ("pending", "accepted", "rejected")
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,9 +55,9 @@ class DocumentProcessor(Protocol):
 
 @runtime_checkable
 class ReadingDictionary(Protocol):
-    """確認済み辞書（作品 > 共通）を文書へ適用する。"""
+    """確認済み辞書（作品 > 共通）を文書へ適用する。``work_key`` で作品辞書を選ぶ。"""
 
-    def apply(self, document: TextDocument) -> TextDocument: ...
+    def apply(self, document: TextDocument, *, work_key: str | None = None) -> TextDocument: ...
 
 
 @runtime_checkable
@@ -82,20 +84,60 @@ class ReadingProposer(Protocol):
     def identity(self) -> dict: ...
 
 
+@dataclass(frozen=True, slots=True)
+class StoredAnswer:
+    """回答ストアの 1 行。本文の文脈は前後最大 8 文字（``before`` / ``after``）だけを持つ。"""
+
+    work_key: str
+    target_key: str
+    proposer_key: str
+    surface: str
+    scope: str
+    before: str
+    after: str
+    reasons: tuple[str, ...]
+    status: str
+    reading: str | None
+    proposer: dict
+    decision: Decision = "pending"
+    occurrences: int = 1
+    first_seen: str = ""
+    last_seen: str = ""
+    promoted_to: str | None = None
+
+
 @runtime_checkable
-class AnswerRecorder(Protocol):
-    """採用した回答を記録する。BND-005 で SQLite の ``AnswerStore`` に置き換える。"""
+class AnswerStore(Protocol):
+    """作品ごとの回答を保存し、同じ箇所を二度問い合わせないための記録（§3.3）。"""
+
+    def lookup(self, work_key: str, keys: Sequence[str]) -> dict[str, list[StoredAnswer]]: ...
 
     def record(
         self,
-        document: TextDocument,
+        work_key: str,
         targets: Sequence[ReadingTarget],
         answers: Sequence[ReadingAnswer],
+        *,
+        proposer_key: str,
     ) -> None: ...
+
+    def decide(
+        self,
+        work_key: str,
+        keys: Sequence[str],
+        decision: Decision,
+        *,
+        proposer_key: str | None = None,
+    ) -> int: ...
+
+    def answers(self, work_key: str) -> list[StoredAnswer]: ...
 
 
 __all__ = [
-    "AnswerRecorder",
+    "DECISIONS",
+    "AnswerStore",
+    "Decision",
+    "StoredAnswer",
     "DocumentProcessor",
     "PronunciationContext",
     "PronunciationMode",

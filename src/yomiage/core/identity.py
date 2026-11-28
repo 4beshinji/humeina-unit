@@ -250,6 +250,16 @@ def work_id_for_source(source: str, *, source_kind: str | None = None) -> str:
     return f"work_{fingerprint(source_identity(source, source_kind=source_kind))}"
 
 
+def pronunciation_work_key(source: str) -> str:
+    """読み回答・作品辞書を共有する作品キー。取得元の種類に依存させない。
+
+    Reader・Batch・``yomiage dict`` が同じ URL から同じキーを得るために、``source_kind`` を
+    入れずに正規化 URL から作る（Batch の ``work_id`` とは別の値）。
+    """
+
+    return work_id_for_source(source)
+
+
 def analysis_config(value: object) -> object:
     """Return the analysis-relevant subset of a settings mapping.
 
@@ -377,6 +387,7 @@ __all__ = [
     "generate_work_id",
     "job_id",
     "legacy_url_work_id",
+    "pronunciation_work_key",
     "make_plan_id",
     "make_work_id",
     "new_job_id",

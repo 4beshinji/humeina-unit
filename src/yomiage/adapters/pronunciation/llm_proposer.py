@@ -14,6 +14,7 @@ from collections.abc import Sequence
 
 from loguru import logger
 
+from ...core.identity import fingerprint
 from ...core.pronunciation import ReadingAnswer, ReadingTarget
 from ...core.text import TextDocument
 from ...llm.budgeting import estimate_tokens, split_by_token_budget
@@ -41,7 +42,18 @@ class LLMReadingProposer:
         self.task = task
 
     def identity(self) -> dict:
-        return {"kind": "llm", "task": self.task, "prompt_version": PROMPT_VERSION}
+        """回答の出所。route・model の変更は ``backend`` の fingerprint で区別する。"""
+
+        try:
+            backend = fingerprint(self.llm.analysis_identity())
+        except Exception:  # 未知の identity は区別できないものとして扱う
+            backend = "unknown"
+        return {
+            "kind": "llm",
+            "task": self.task,
+            "prompt_version": PROMPT_VERSION,
+            "backend": backend,
+        }
 
     async def propose(
         self,

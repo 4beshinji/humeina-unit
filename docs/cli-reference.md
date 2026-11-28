@@ -44,6 +44,58 @@ yomiage read "https://example.com/article" --ex-voice --verbose
 yomiage resume --provider voisona
 ```
 
+## 読み辞書（dict）
+
+辞書・ルビ・規則で決まらない箇所への LLM の回答を作品ごとの回答ストア
+（`pronunciation.store_dir/answers.sqlite3`）に残し、確認してから確認済み辞書（YAML）へ昇格します。
+一度得た回答は採否にかかわらず同じ作品で再問い合わせしません。作品キーは `--work-id` で指定するか、
+`--source` に URL・ファイルを渡して計算します（同じ URL なら Reader・Batch と同じキー）。
+
+### `yomiage dict scan SOURCE`
+
+URL またはテキストファイルを取得し、問い合わせ候補を検出して LLM の回答を記録します。読み上げはしません。
+
+```bash
+yomiage dict scan "https://example.com/novel/1" --llm
+yomiage dict scan chapter.txt --no-llm
+```
+
+`--work-id`、`--llm/--no-llm`（未指定なら `pronunciation.llm` に従う）、`--verbose/-v` を受け取り、
+検出理由ごとの件数と回答の状態（`resolved/pending` など）を表示します。
+
+### `yomiage dict review`
+
+回答を一覧し、採否を記録します。
+
+```bash
+yomiage dict review --source "https://example.com/novel/1"
+yomiage dict review --work-id work_xxx --accept s:abcd --reject o:efgh
+yomiage dict review --work-id work_xxx --accept-agreed 2
+```
+
+`--reason` で検出理由を絞り込みます。`--accept` / `--reject` は target key を複数指定でき、未知の key は
+何も変えずに失敗します。`--accept-agreed N` は N 個以上の proposer が同じ読みを返し、食い違いの無い候補だけを
+承認します。読みの無い回答（deferred）は承認できません。
+
+### `yomiage dict promote`
+
+承認済みの回答を確認済み辞書へ atomic に追記します。
+
+```bash
+yomiage dict promote --source "https://example.com/novel/1"
+yomiage dict promote --work-id work_xxx --to common
+```
+
+`--to work`（既定。`pronunciation.dictionaries.work`、無ければ `store_dir/works/{work_key}.yaml`）か
+`--to common`（`pronunciation.dictionaries.common`、無ければ `store_dir/common.yaml`）。出現ごとの回答
+（同形異音語・明示範囲）は前後の文字列を条件に作品辞書へだけ昇格でき、`--to common` は拒否します。
+id の重複や未確認ファイルへの追記は、既存辞書を変更せずに失敗します。
+
+### `yomiage dict show` / `yomiage dict diff`
+
+`show` は共通・作品辞書の内容と回答ストアの件数を、`diff` は承認済み回答のうち辞書に無いもの（`+`）・
+読みが食い違うもの（`~`）を表示します。どちらも `--work-id` / `--source` を受け取ります。
+
 ## Batch
 
 Batch は `work_id` とは別に immutable な `plan_id` と実行ごとの `run_id` を記録します。新規

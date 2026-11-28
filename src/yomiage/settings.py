@@ -567,8 +567,16 @@ class PronunciationSettings(BaseModel):
     dictionaries: DictionaryPaths = Field(default_factory=DictionaryPaths)
     detect: tuple[DetectorName, ...] = ("explicit", "latin")
     llm: Literal["off", "propose"] = "off"
+    #: 未確認（pending）の LLM 回答を当該 run に適用する。確認済みは常に適用する。
+    apply_unconfirmed: bool = True
     max_items: int = Field(default=25, ge=1)
     max_requests: int = Field(default=20, ge=1)
+    #: 回答ストアと既定の辞書の置き場所。未指定時は ``storage.data_dir`` /
+    #: ``YOMIAGE_DATA_DIR`` の ``pronunciation/``。
+    store_dir: str | None = None
+
+    def resolved_store_dir(self) -> Path:
+        return Path(self.store_dir) if self.store_dir else data_dir() / "pronunciation"
 
     @field_validator("llm", mode="before")
     @classmethod
@@ -613,6 +621,11 @@ class SpeechSettings(BaseModel):
     def needs_llm(self) -> bool:
         return bool(self.llm_consumers)
 
+    def identity(self) -> dict:
+        """plan identity に入れる設定。実行環境のパス（``store_dir``）は含めない。"""
+
+        return self.model_dump(mode="json", exclude={"pronunciation": {"store_dir"}})
+
     @classmethod
     def from_config(cls, config: Any) -> SpeechSettings:
         """raw dict・型付き ``Settings`` のどちらからでも作る。旧 ``analysis`` は変換する。"""
@@ -628,11 +641,14 @@ class SpeechSettings(BaseModel):
                 return cls(pronunciation=pronunciation, expression=expression)
             config = config.model_dump(mode="python")
         layer = migrate_analysis_layer(config if isinstance(config, Mapping) else {})
+        pronunciation = dict(layer.get("pronunciation") or {})
+        storage = layer.get("storage")
+        if not pronunciation.get("store_dir") and isinstance(storage, Mapping):
+            root = storage.get("data_dir") or storage.get("data")
+            if isinstance(root, (str, Path)) and str(root):
+                pronunciation["store_dir"] = str(Path(root) / "pronunciation")
         return cls.model_validate(
-            {
-                "pronunciation": layer.get("pronunciation") or {},
-                "expression": layer.get("expression") or {},
-            }
+            {"pronunciation": pronunciation, "expression": layer.get("expression") or {}}
         )
 
     @classmethod
@@ -1063,6 +1079,10 @@ def _normalize_paths_in_data(data: dict[str, Any], *, base_dir: Path) -> dict[st
         for key in ("common", "work"):
             if isinstance(dictionaries.get(key), (str, Path)):
                 dictionaries[key] = str(_absolute_path(dictionaries[key], base_dir=base_dir))
+    if isinstance(pronunciation, dict) and isinstance(pronunciation.get("store_dir"), (str, Path)):
+        pronunciation["store_dir"] = str(
+            _absolute_path(pronunciation["store_dir"], base_dir=base_dir)
+        )
 
     for provider_name in _PROVIDER_NAMES:
         section = result.get(provider_name)

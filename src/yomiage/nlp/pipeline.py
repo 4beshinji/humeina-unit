@@ -16,6 +16,7 @@ from ..adapters.pronunciation import (
     LatinTargetDetector,
     LLMReadingProposer,
 )
+from ..adapters.pronunciation.answer_store import SQLiteAnswerStore
 from ..application.expression import ExpressionService
 from ..application.pronunciation import PronunciationService
 from ..core.models import PlanWarning
@@ -93,8 +94,11 @@ class NLPAnalyzer:
         self.settings = analysis_settings or AnalysisSettings.from_speech(speech_settings)
         pronunciation_settings = speech_settings.pronunciation
         expression_settings = speech_settings.expression
+        store_dir = pronunciation_settings.resolved_store_dir()
         self._dictionary = PronunciationDictionary(
-            pronunciation_settings.dictionaries.common, pronunciation_settings.dictionaries.work
+            pronunciation_settings.dictionaries.common or store_dir / "common.yaml",
+            pronunciation_settings.dictionaries.work,
+            work_dir=store_dir / "works",
         )
         self._processor = text_processor or TextProcessor(math_dict_path=math_dict_path)
         self._splitter = splitter or TextSplitter(max_chars=max_chunk_chars)
@@ -149,6 +153,8 @@ class NLPAnalyzer:
             detectors=[detectors[name]() for name in dict.fromkeys(settings.detect)],
             proposer=proposer,
             budget=budget,
+            store=SQLiteAnswerStore(settings.resolved_store_dir() / "answers.sqlite3"),
+            apply_unconfirmed=settings.apply_unconfirmed,
             proposer_expected=settings.llm != "off",
         )
 

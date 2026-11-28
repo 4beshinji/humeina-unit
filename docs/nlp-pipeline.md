@@ -43,6 +43,20 @@ flowchart TD
 上位の読みを上書きしない。失敗・予算超過で決まらなかった箇所は plan warning
 `READING_PROPOSAL_INCOMPLETE` に件数だけを残す（本文は残さない）。
 
+取得元（Batch の URL、Reader・API の `source`）が分かる実行では、回答を作品ごとの回答ストア
+（SQLite、`pronunciation.store_dir/answers.sqlite3`）に記録し、同じ作品では次の規則で再利用する。
+保存するのは表層と前後最大 8 文字だけで、LLM へ渡した 32 文字文脈は保存しない。
+
+| ストアの状態 | 次回の扱い |
+|---|---|
+| `accepted` | 問い合わせない。読みを適用する |
+| `rejected` | 問い合わせない。適用しない |
+| `pending` かつ `resolved` | 問い合わせない。`pronunciation.apply_unconfirmed` が真なら当該 run に適用する |
+| `pending` かつ `deferred` | 同じ proposer には問い合わせない。別の provider・model・prompt_version なら問い合わせる |
+| 複数 proposer の `resolved` が食い違う | 適用しない（`READING_ANSWER_CONFLICT`）。`yomiage dict review` で決める |
+
+確認と辞書への昇格は [`yomiage dict`](cli-reference.md#読み辞書dict) で行う。
+
 ## 構造と話者
 
 `TextClassifier.classify()`が全文から位置を持つ論理セグメントを作る。複数文・複数行の

@@ -14,6 +14,7 @@ import typer
 from .interfaces.cli import batch as _batch
 from .interfaces.cli import composition as _composition
 from .interfaces.cli import configure as _configure
+from .interfaces.cli import dict as _dict
 from .interfaces.cli import news as _news
 from .interfaces.cli import reader as _reader
 from .interfaces.cli import server as _server
@@ -158,6 +159,13 @@ studio_synth = _studio.studio_synth
 studio_preview = _studio.studio_preview
 studio_voices = _studio.studio_voices
 
+dict_app = _dict.dict_app
+dict_scan = _dict.dict_scan
+dict_review = _dict.dict_review
+dict_promote = _dict.dict_promote
+dict_show = _dict.dict_show
+dict_diff = _dict.dict_diff
+
 serve = _server.serve
 configure = _configure.configure
 
@@ -170,6 +178,7 @@ _batch.register(app)
 _tuning.register(app)
 _studio.register(app)
 _server.register(app)
+_dict.register(app)
 
 
 if __name__ == "__main__":  # pragma: no cover - module execution convenience
@@ -191,6 +200,12 @@ __all__ = [
     "characters_assign",
     "characters_list",
     "configure",
+    "dict_app",
+    "dict_diff",
+    "dict_promote",
+    "dict_review",
+    "dict_scan",
+    "dict_show",
     "news",
     "read",
     "resume",

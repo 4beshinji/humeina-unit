@@ -21,7 +21,7 @@ from ..core.pronunciation import ReadingTarget
 from ..core.text import STATIC_READINGS, ReadingSpan, TextDocument
 from ..ports.llm import StructuredLLM
 from ..ports.pronunciation import (
-    AnswerRecorder,
+    AnswerStore,
     DocumentProcessor,
     PronunciationContext,
     ProposalBudget,
@@ -32,6 +32,13 @@ from ..ports.pronunciation import (
 
 READING_PROPOSAL_INCOMPLETE = "READING_PROPOSAL_INCOMPLETE"
 READING_LLM_UNAVAILABLE = "READING_LLM_UNAVAILABLE"
+READING_ANSWER_CONFLICT = "READING_ANSWER_CONFLICT"
+
+
+def proposer_key(identity: dict) -> str:
+    """回答ストアで proposer を区別するキー（provider・model・prompt_version が変われば別）。"""
+
+    return "p:" + fingerprint(identity)
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +60,8 @@ class PronunciationService:
         detectors: Sequence[ReadingDetector] = (),
         proposer: ReadingProposer | None = None,
         budget: ProposalBudget | None = None,
-        recorder: AnswerRecorder | None = None,
+        store: AnswerStore | None = None,
+        apply_unconfirmed: bool = True,
         proposer_expected: bool = False,
     ) -> None:
         self.processor = processor
@@ -61,7 +69,9 @@ class PronunciationService:
         self.detectors = tuple(detectors)
         self.proposer = proposer
         self.budget = budget or ProposalBudget()
-        self.recorder = recorder
+        self.store = store
+        #: 未確認（pending）の resolved 回答を当該 run に適用する。
+        self.apply_unconfirmed = apply_unconfirmed
         #: 設定上は提案を求めているのに proposer が無い（LLM 未装備）場合に warning を出す。
         self.proposer_expected = proposer_expected
 
@@ -95,60 +105,118 @@ class PronunciationService:
         text: str | TextDocument,
         context: PronunciationContext | None = None,
     ) -> PronunciationResult:
-        """原文から読みを確定する。proposer が失敗しても辞書・規則の結果で完了する。"""
+        """原文から読みを確定する。proposer が失敗しても辞書・規則の結果で完了する。
 
-        del context  # BND-005（回答ストア）・BND-006（probe）で使う
-        document = self.dictionary.apply(self.processor.process_document(text))
-        if self.proposer is None and not self.proposer_expected:
+        ``context.work_key`` があれば回答ストアを引き、§3.3 の規則で回答済みの箇所を問い合わせ
+        対象から外す。新しい回答は（採否と種類を問わず）ストアへ記録する。
+        """
+
+        context = context or PronunciationContext()
+        work_key = context.work_key
+        document = self.dictionary.apply(
+            self.processor.process_document(text), work_key=work_key
+        )
+        store = self.store if work_key else None
+        if self.proposer is None and not self.proposer_expected and store is None:
             return PronunciationResult(document)
         targets = self.targets(document)
         if not targets:
             return PronunciationResult(document)
-        if self.proposer is None:
-            return PronunciationResult(
-                document,
-                (
-                    PlanWarning(
-                        code=READING_LLM_UNAVAILABLE,
-                        message=(
-                            f"{len(targets)} reading target(s) were read by rules only because "
-                            "pronunciation.llm is propose but no LLM is configured"
-                        ),
-                        severity="info",
+        current_key = proposer_key(self.proposer.identity()) if self.proposer else None
+        stored = store.lookup(work_key, [t.key for t in targets]) if store else {}
+        readings, ask, conflicts = self._reuse(targets, stored, current_key)
+        warnings: list[PlanWarning] = []
+        if conflicts:
+            warnings.append(
+                PlanWarning(
+                    code=READING_ANSWER_CONFLICT,
+                    message=(
+                        f"{conflicts} reading target(s) have conflicting unconfirmed answers; "
+                        "review them with `yomiage dict review`"
                     ),
-                ),
+                )
             )
-        outcome = await self.proposer.propose(document, targets, budget=self.budget)
-        if self.recorder is not None and outcome.answers:
-            self.recorder.record(document, targets, outcome.answers)
-        resolved = {a.target_key: a.reading for a in outcome.answers if a.status == "resolved"}
+        if ask and self.proposer is None and self.proposer_expected:
+            warnings.append(
+                PlanWarning(
+                    code=READING_LLM_UNAVAILABLE,
+                    message=(
+                        f"{len(ask)} reading target(s) were read by rules only because "
+                        "pronunciation.llm is propose but no LLM is configured"
+                    ),
+                    severity="info",
+                )
+            )
+        if ask and self.proposer is not None:
+            outcome = await self.proposer.propose(document, ask, budget=self.budget)
+            if store is not None and outcome.answers:
+                store.record(work_key, ask, outcome.answers, proposer_key=current_key)
+            readings.update(
+                (a.target_key, a.reading) for a in outcome.answers if a.status == "resolved"
+            )
+            if outcome.unresolved:
+                warnings.append(
+                    PlanWarning(
+                        code=READING_PROPOSAL_INCOMPLETE,
+                        message=(
+                            f"{len(set(outcome.unresolved))} reading target(s) were left "
+                            "unresolved because a proposal request failed or exceeded its budget"
+                        ),
+                    )
+                )
         spans = [
             ReadingSpan(
                 target.start,
                 target.end,
                 target.surface,
-                resolved[target.key],
+                readings[target.key],
                 "llm",
                 "occurrence",
-                "proposal:" + fingerprint((target.start, target.end, resolved[target.key])),
+                "proposal:" + fingerprint((target.start, target.end, readings[target.key])),
                 "1",
             )
             for target in targets
-            if target.key in resolved
+            if target.key in readings
         ]
-        document = document.with_readings(spans)
-        warnings: tuple[PlanWarning, ...] = ()
-        if outcome.unresolved:
-            warnings = (
-                PlanWarning(
-                    code=READING_PROPOSAL_INCOMPLETE,
-                    message=(
-                        f"{len(set(outcome.unresolved))} reading target(s) were left unresolved "
-                        "because a proposal request failed or exceeded its budget"
-                    ),
-                ),
-            )
-        return PronunciationResult(document, warnings)
+        return PronunciationResult(document.with_readings(spans), tuple(warnings))
+
+    def _reuse(
+        self,
+        targets: list[ReadingTarget],
+        stored: dict,
+        current_key: str | None,
+    ) -> tuple[dict[str, str], list[ReadingTarget], int]:
+        """§3.3 の再問い合わせ規則。適用する読み・問い合わせる target・食い違い件数を返す。"""
+
+        readings: dict[str, str] = {}
+        ask: list[ReadingTarget] = []
+        conflicts: set[str] = set()
+        for target in targets:
+            rows = stored.get(target.key, [])
+            if not rows:
+                ask.append(target)
+                continue
+            accepted = {r.reading for r in rows if r.decision == "accepted" and r.reading}
+            if accepted:
+                if len(accepted) == 1:
+                    readings[target.key] = next(iter(accepted))
+                else:
+                    conflicts.add(target.key)
+                continue
+            if any(r.decision == "rejected" for r in rows):
+                continue
+            pending = {r.reading for r in rows if r.status == "resolved" and r.reading}
+            if len(pending) > 1:
+                conflicts.add(target.key)
+                continue
+            if pending:
+                if self.apply_unconfirmed:
+                    readings[target.key] = next(iter(pending))
+                continue
+            # deferred だけ: 同じ proposer には聞き直さない。別の proposer なら問い合わせる。
+            if current_key is not None and all(r.proposer_key != current_key for r in rows):
+                ask.append(target)
+        return readings, ask, len(conflicts)
 
 
 # --- 英字語句のかな化（旧 LLMBackend.romanize*） -------------------------------------------
@@ -222,9 +290,11 @@ async def romanize_texts(
 
 
 __all__ = [
+    "READING_ANSWER_CONFLICT",
     "READING_LLM_UNAVAILABLE",
     "READING_PROPOSAL_INCOMPLETE",
     "PronunciationResult",
     "PronunciationService",
+    "proposer_key",
     "romanize_texts",
 ]

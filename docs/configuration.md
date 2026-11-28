@@ -263,10 +263,16 @@ LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以
 | `pronunciation.llm` | `off` | `off` / `propose`。`propose` で LLM が無ければ規則だけで読み、plan warning を残す |
 | `pronunciation.max_items` | 25 | 一要求の target 数上限 |
 | `pronunciation.max_requests` | 20 | 一文書の要求数上限。超過分は未解決として plan warning |
+| `pronunciation.apply_unconfirmed` | true | 回答ストアの未確認（pending）の読みを当該 run に適用する |
+| `pronunciation.store_dir` | null | 回答ストア・既定辞書の置き場所。未指定時 `storage.data_dir/pronunciation` |
 | `expression.content_kind` | `novel` | `plain` / `novel` / `script` |
 | `expression.policy` | `full` | `off` / `selective` / `full`（旧 `llm_policy` と同じ意味） |
 | `expression.max_items` | 25 | 一窓の対象数上限 |
 | `expression.max_requests` | 100 | 一回の窓分析での論理要求上限。物理要求予算は`llm.limits` |
+
+`dictionaries.common` を省略すると `store_dir/common.yaml`、`dictionaries.work` を省略すると作品ごとの
+`store_dir/works/{work_key}.yaml` を読む（`yomiage dict promote` の書き込み先と同じ）。LLM の回答は
+`store_dir/answers.sqlite3` に作品ごとに残り、同じ作品では再問い合わせしない。
 
 窓の文脈長は `llm.providers.*.context_tokens`（route 上の候補 provider の最小値）と
 `llm.limits.context_safety_ratio`、出力上限は `llm.routes.*.max_output_tokens` が正になる。

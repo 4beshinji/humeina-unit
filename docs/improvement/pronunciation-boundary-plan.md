@@ -662,6 +662,22 @@ expression:
   scan → review → promote 後は辞書だけで同じ読みになる。v1 辞書を読める。
 - 失敗系: `occurrence` 回答の `--to common` を拒否する。id 重複の promote で既存辞書を変更しない。
   二つのプロセスが同じ作品へ同時に record しても回答が失われない。食い違う未確認回答は適用しない。
+- 実装上の決定（後続タスクが前提にするもの）:
+  - 回答ストアは `adapters/pronunciation/answer_store.py` の `SQLiteAnswerStore`。呼び出しごとに接続を
+    開閉し（WAL、`BEGIN IMMEDIATE` の UPSERT）、ファイルが無ければ lookup は空を返して作らない。
+    主キー `(work_key, target_key, proposer_key)`。昇格済みは `promoted_to` 列で記録する。
+  - `proposer_key` は proposer identity（kind・task・prompt_version・`backend` = LLM の
+    `analysis_identity` の fingerprint）の fingerprint。model や route を変えると別 proposer になる。
+  - 作品キーは `core.identity.pronunciation_work_key(source)`（source_kind を含めない正規化 URL）。
+    Batch の `work_id` とは別の値で、Reader・Batch・`yomiage dict` が同じ URL から同じキーを得る。
+    `UtterancePlanner.from_text` は `source` があれば `PronunciationContext(work_key=...)` を渡す。
+  - 既定の置き場所は `pronunciation.store_dir`（未指定時 `storage.data_dir/pronunciation`）。
+    共通辞書の既定は `store_dir/common.yaml`、作品辞書の既定は `store_dir/works/{work_key}.yaml`
+    （`dictionaries.work` を明示したときはそちらだけ）。`store_dir` は plan identity に入れない。
+  - `pronunciation.apply_unconfirmed`（既定 true）を追加した。
+  - `ReadingDictionary.apply(document, *, work_key=None)` に変えた。`AnswerRecorder` port は
+    `AnswerStore`（`lookup` / `record` / `decide` / `answers`）に置き換えた。
+  - `yomiage dict sync` は BND-006、`dict eval` は BND-010 で追加する。
 
 ### BND-004: 検出器と資源
 - `homograph` / `numeric_unit` / `rare_kanji` 検出器、ルビの伝播、`joyo_kanji.txt` /
