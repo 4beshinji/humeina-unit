@@ -53,8 +53,8 @@ src/yomiage/
 │   ├── health.py, jobs.py, planning.py, synthesis.py
 ├── core/                     # domain models and migration serializers
 │   ├── identity.py, jobs.py, migration.py, models.py, plan.py
-├── ports/                    # provider/source/repository/artifact contracts
-│   ├── artifacts.py, repositories.py, sources.py, tts.py
+├── ports/                    # provider/source/repository/artifact/LLM contracts
+│   ├── artifacts.py, llm.py, repositories.py, sources.py, tts.py
 ├── interfaces/cli/            # command modules
 │   ├── batch.py, common.py, composition.py, news.py, reader.py
 │   ├── server.py, slack.py, studio.py, tuning.py
@@ -66,8 +66,9 @@ src/yomiage/
 │   ├── classifier.py, gemini_client.py, legacy.py, llm_backend.py, llm_utils.py
 │   ├── math_processor.py, ollama_client.py, pipeline.py, scene_analyzer.py
 │   ├── speaker.py, splitter.py, text_processor.py
-├── llm/                      # provider非依存LLM service / token budget / cache
-│   ├── models.py, protocols.py, service.py, budgeting.py, cache.py, catalog.py
+├── llm/                      # LLM Mount: ports.llm.StructuredLLM の実装（task 非依存）
+│   ├── models.py, protocols.py, service.py, budgeting.py, cache.py, catalog.py, json.py
+│   ├── _compat.py            # romanize* の一時隔離（BND-003 で読み補正側へ移設）
 │   └── transports/           # Chat Completions / Responses / Messages / legacy adapters
 ├── reader/                   # realtime engine and local persistence
 │   ├── engine.py, bookmark.py, character_db.py, param_mapper.py, playback.py

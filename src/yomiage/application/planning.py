@@ -32,6 +32,7 @@ from ..core.models import (
 )
 from ..core.plan import CURRENT_SCHEMA_VERSION, UtterancePlan
 from ..core.text import TextDocument
+from ..ports.llm import StructuredLLM
 
 if TYPE_CHECKING:
     from ..batch.manifest import BatchManifest
@@ -66,6 +67,13 @@ _EMOTION_ALIASES = {
     "surprise": Emotion.SURPRISED.value,
     "tender": Emotion.GENTLE.value,
 }
+
+
+def _analysis_llm(analyzer: object) -> StructuredLLM | None:
+    """analyzer が公開する LLM Mount を返す。``llm`` を持たない旧 analyzer は LLM 無し。"""
+
+    llm = getattr(analyzer, "llm", None)
+    return llm if isinstance(llm, StructuredLLM) else None
 
 
 def _value(item: object, name: str, *aliases: str, default: Any = None) -> Any:
@@ -530,9 +538,8 @@ class UtterancePlanner:
         analyze_for_plan = getattr(analyzer, "analyze_for_plan", None)
         analyze = analyze_for_plan if callable(analyze_for_plan) else analyzer.analyze_text
         fallback_used = self.analyzer is None
-        backend = getattr(getattr(analyzer, "scene_analyzer", None), "_backend", None)
-        scope = getattr(backend, "ensure_job_scope", None)
-        async with scope("utterance-plan") if callable(scope) else nullcontext():
+        llm = _analysis_llm(analyzer)
+        async with llm.ensure_job_scope("utterance-plan") if llm is not None else nullcontext():
             analyzed = await analyze(
                 text,
                 known_characters=known_characters,
@@ -554,9 +561,7 @@ class UtterancePlanner:
                 "utterances": [u.to_dict() for u in plan.utterances],
                 "analysis": analyzer.settings.model_dump(mode="json"),
                 "rules_version": "speech-quality-2",
-                "analysis_backend": backend.analysis_identity()
-                if callable(getattr(backend, "analysis_identity", None))
-                else {},
+                "analysis_backend": llm.analysis_identity() if llm is not None else {},
                 "config": core_identity.config_fingerprint(config or {}),
             }
             plan = replace(

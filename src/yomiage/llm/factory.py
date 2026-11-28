@@ -151,6 +151,13 @@ def create_llm_service(
         for name, data in provider_data.items()
         if isinstance(data, Mapping) and data.get("enabled", True)
     }
+    context_tokens = {
+        str(name): data["context_tokens"]
+        for name, data in provider_data.items()
+        if isinstance(data, Mapping)
+        and data.get("enabled", True)
+        and type(data.get("context_tokens")) is int
+    }
     fallback = llm.get("fallback") or {}
     limits = llm.get("limits") or {}
     return LLMService(
@@ -165,6 +172,8 @@ def create_llm_service(
         max_requests_per_job=int(limits.get("max_requests_per_job", 100)),
         max_input_tokens_per_job=int(limits.get("max_input_tokens_per_job", 500_000)),
         min_output_tokens_by_provider=min_output_tokens,
+        context_tokens_by_provider=context_tokens,
+        context_safety_ratio=float(limits.get("context_safety_ratio", 0.8)),
         metrics=metrics,
     )
 

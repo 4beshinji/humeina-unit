@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from contextlib import asynccontextmanager
 from enum import StrEnum
+from typing import AsyncIterator
 
-from loguru import logger
-
-from ..nlp.llm_utils import ROMANIZE_SYSTEM_PROMPT, extract_json
+from ..ports.llm import TokenBudget
+from ._compat import romanize_with_generate
+from .json import extract_json
 from .models import LLMRequest, LLMResponse
 
 
@@ -83,19 +85,31 @@ class LLMBackend(ABC):
     async def is_available(self) -> bool:
         """TTL付きの可用性状態を返す。"""
 
-    async def romanize(self, text: str) -> str:
-        """英字語句を読み仮名へ変換する。"""
+    def effective_output_limit(self, task: str, requested: int = 4096) -> int:
+        """route を持たない backend は要求値をそのまま出力上限とする。"""
 
-        try:
-            return await self.generate(
-                text,
-                system=ROMANIZE_SYSTEM_PROMPT,
-                temperature=0.1,
-                task="romanization",
-            )
-        except Exception as exc:
-            logger.warning(f"Romanization failed: {exc}")
-            return text
+        return requested
+
+    def analysis_identity(self) -> dict:
+        """解析 identity を持たない backend は空の identity を返す。"""
+
+        return {}
+
+    @asynccontextmanager
+    async def ensure_job_scope(self, job_id: str) -> AsyncIterator[None]:
+        """job 予算を持たない backend では何もしない。"""
+
+        yield
+
+    def context_budget(self, task: str, *, max_items: int = 100) -> TokenBudget:
+        """provider の context を知らない backend は既定の予算を返す。"""
+
+        return TokenBudget(max_items=max_items)
+
+    async def romanize(self, text: str) -> str:
+        """英字語句を読み仮名へ変換する（BND-003 で読み補正側へ移設）。"""
+
+        return await romanize_with_generate(self, text)
 
     async def romanize_many(self, texts: list[str]) -> list[str]:
         """複数文を集約してローマ字化する既定実装。"""

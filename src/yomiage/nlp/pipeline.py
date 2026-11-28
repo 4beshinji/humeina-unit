@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 from ..adapters.persistence.pronunciation import PronunciationDictionary
 from ..core.text import TextDocument
 from ..llm.budgeting import TokenBudget
+from ..ports.llm import StructuredLLM
 from ..settings import AnalysisSettings
 from .classifier import SegmentType, TextClassifier
 from .pronunciation import propose_readings
@@ -100,6 +101,11 @@ class NLPAnalyzer:
     def scene_analyzer(self) -> SceneAnalyzer | None:
         """使用している SceneAnalyzer を返す."""
         return self._scene_analyzer
+
+    @property
+    def llm(self) -> StructuredLLM | None:
+        """解析に使う LLM Mount。未装備なら ``None``（BND-003 で SceneAnalyzer から独立させる）."""
+        return self._scene_analyzer.llm if self._scene_analyzer is not None else None
 
     @classmethod
     def rule_based(
@@ -203,9 +209,7 @@ class NLPAnalyzer:
             raise TypeError("text must be a string or TextDocument")
         document = self._dictionary.apply(self._processor.process_document(text))
         if self._scene_analyzer is not None:
-            document = await propose_readings(
-                document, self._scene_analyzer._backend, self.settings
-            )
+            document = await propose_readings(document, self._scene_analyzer.llm, self.settings)
         if not document.text:
             return PlanAnalysis([], document)
         segments = self._classifier.classify(document.text)

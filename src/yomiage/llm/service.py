@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import json
-import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, replace
@@ -13,10 +11,11 @@ from typing import Any, AsyncIterator, Iterable
 
 from loguru import logger
 
-from ..core.text import STATIC_READINGS as _STATIC_READINGS
-from ..nlp.llm_utils import extract_json
+from ..ports.llm import TokenBudget
+from ._compat import romanize_many_structured
 from .budgeting import estimate_tokens
 from .cache import LLMCache
+from .json import extract_json
 from .models import LLMError, LLMErrorCategory, LLMRequest, LLMResponse
 from .protocols import LLMBackend, LLMTransport
 
@@ -26,7 +25,6 @@ _RETRYABLE = {
     LLMErrorCategory.RATE_LIMIT,
     LLMErrorCategory.SERVER,
 }
-_ROMAN_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9.+#_/-]*")
 
 
 @dataclass(slots=True)
@@ -52,6 +50,8 @@ class LLMService(LLMBackend):
         max_requests_per_job: int = 100,
         max_input_tokens_per_job: int = 500_000,
         min_output_tokens_by_provider: dict[str, int] | None = None,
+        context_tokens_by_provider: dict[str, int] | None = None,
+        context_safety_ratio: float = 0.8,
         metrics: Any | None = None,
         cache: LLMCache | None = None,
     ) -> None:
@@ -70,6 +70,14 @@ class LLMService(LLMBackend):
             str(provider): max(0, int(tokens))
             for provider, tokens in (min_output_tokens_by_provider or {}).items()
         }
+        if not 0 < context_safety_ratio <= 1:
+            raise ValueError("context_safety_ratio must be in (0, 1]")
+        self.context_tokens_by_provider = {
+            str(provider): tokens
+            for provider, tokens in (context_tokens_by_provider or {}).items()
+            if type(tokens) is int and tokens > 0
+        }
+        self.context_safety_ratio = float(context_safety_ratio)
         self.metrics = metrics
         self.cache = cache or LLMCache()
         self._health: dict[str, tuple[float, bool]] = {}
@@ -122,6 +130,19 @@ class LLMService(LLMBackend):
         route = self.routes.get(task) or self.routes.get("default") or {}
         limit = route.get("max_output_tokens", requested)
         return min(requested, limit) if type(limit) is int else requested
+
+    def context_budget(self, task: str, *, max_items: int = 100) -> TokenBudget:
+        """task route 上の候補 provider から窓分割の予算を作る。
+
+        fallback 先の context が小さくても窓が溢れないよう、候補全体の最小値を使う。
+        ``context_tokens`` 未設定の provider は ``TokenBudget`` の既定値とみなす。
+        """
+        default = TokenBudget().context_tokens
+        sizes = self.context_tokens_by_provider
+        context = min(
+            (sizes.get(name, default) for name in self._providers_for(task)), default=default
+        )
+        return TokenBudget(context, self.context_safety_ratio, max(1, max_items))
 
     def _route_request(self, request: LLMRequest, provider: str) -> LLMRequest:
         route = self.routes.get(request.task) or self.routes.get("default") or {}
@@ -259,71 +280,9 @@ class LLMService(LLMBackend):
         return parsed
 
     async def romanize_many(self, texts: list[str]) -> list[str]:
-        """未知英字語句だけを重複排除し、一回の構造化要求で変換する。"""
+        """未知英字語句だけを重複排除し、一回の構造化要求で変換する（BND-003 で移設）。"""
 
-        if not texts:
-            return []
-        terms = list(dict.fromkeys(term for text in texts for term in _ROMAN_TOKEN.findall(text)))
-        readings = dict(_STATIC_READINGS)
-        unknown: list[str] = []
-        for term in terms:
-            cached = self.cache.get(self.cache.key("romanization", term))
-            if isinstance(cached, str):
-                readings[term] = cached
-            elif term not in readings:
-                unknown.append(term)
-        if unknown:
-            items = [{"id": index, "term": term} for index, term in enumerate(unknown)]
-            prompt = (
-                "次の英字語句を日本語音声読み上げ用のカタカナへ変換してください。"
-                "固有名詞は一般的な日本語読みを使い、JSON配列のみ返してください。\n"
-                + json.dumps(items, ensure_ascii=False)
-                + '\n形式: [{"id": 0, "reading": "..."}]'
-            )
-            try:
-                result = await self.generate_json(
-                    prompt,
-                    system="あなたは日本語の読み仮名変換器です。",
-                    temperature=0.1,
-                    task="romanization",
-                    json_schema={
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": {"type": "integer"},
-                                "reading": {"type": "string"},
-                            },
-                            "required": ["id", "reading"],
-                        },
-                    },
-                    max_tokens=max(128, len(unknown) * 24),
-                )
-            except Exception as exc:
-                logger.warning(f"Romanization batch failed: {exc}")
-                result = []
-            if isinstance(result, list):
-                for item in result:
-                    if not isinstance(item, dict):
-                        continue
-                    index = item.get("id")
-                    reading = item.get("reading")
-                    if (
-                        isinstance(index, int)
-                        and 0 <= index < len(unknown)
-                        and isinstance(reading, str)
-                    ):
-                        term = unknown[index]
-                        readings[term] = reading
-                        self.cache.put(self.cache.key("romanization", term), reading)
-        # 長い語句を先に置換し、部分一致による破損を避ける。
-        ordered = sorted(readings.items(), key=lambda item: len(item[0]), reverse=True)
-        result_texts: list[str] = []
-        for text in texts:
-            for term, reading in ordered:
-                text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", reading, text)
-            result_texts.append(text)
-        return result_texts
+        return await romanize_many_structured(self, texts)
 
     async def romanize(self, text: str) -> str:
         return (await self.romanize_many([text]))[0]

@@ -50,7 +50,11 @@ uv run yomiage serve                        # 既定 127.0.0.1:8030
   （planning / synthesis / jobs / health）→ `core`（`UtterancePlan`, identity, job state）↔ `ports`
   （TTS / source / repository / artifact 契約）← `adapters`。`core` / `application` / `ports` は
   fastapi・typer・具象 TTS Provider（`yomiage.tts.voisona` 等）を import してはならない。
-  `tests/test_architecture.py` が AST で検査し、既存違反は所有タスク ID 付きの allowlist でのみ許容する。
+  `tests/test_architecture.py` が AST で検査する。外側の framework / Provider 依存は理由付きの
+  `OUTER_IMPORT_RULES` でのみ許容する。ADR-0004 の境界（`llm/**` は `nlp` / `core.text` を、
+  `application/**` は `yomiage.llm` を import しない）の移行中の例外は、所有タスク ID 付きの
+  `BOUNDARY_EXCEPTIONS` でのみ許容する。消費者は具象 `LLMService` ではなく
+  `ports.llm.StructuredLLM` に依存する。
 - **composition root**: `bootstrap.py`。`nlp`, `reader`, `batch`, `tts`, `sources`, `studio`, `video`,
   `news`, `slack` は legacy feature package で、ports/application の互換実装として配線される。
   `cli.py` は `interfaces/cli/` への互換 facade。

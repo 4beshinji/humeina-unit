@@ -6,8 +6,9 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from ..llm import LLMBackend, LLMError, LLMErrorCategory
+from ..llm import LLMError, LLMErrorCategory
 from ..llm.budgeting import TokenBudget, estimate_tokens
+from ..ports.llm import StructuredLLM, as_structured_llm, unwrap_llm
 from .classifier import SegmentType, TextSegment
 
 ANALYSIS_SYSTEM_PROMPT = """\
@@ -68,20 +69,30 @@ class SceneAnalyzer:
 
     def __init__(
         self,
-        backend: LLMBackend,
+        backend: StructuredLLM,
         *,
         budget: TokenBudget | None = None,
         max_output_tokens: int = 4096,
         max_requests: int = 100,
         id_key: str = "segment_id",
     ):
-        self._backend = backend
+        self._llm = as_structured_llm(backend, consumer="SceneAnalyzer")
         self.budget = budget or TokenBudget(max_items=25)
         self.max_output_tokens = max_output_tokens
         self.max_requests = max_requests
         self.id_key = id_key
         self._fallback_used = False
         self.last_stats: dict = {}
+
+    @property
+    def llm(self) -> StructuredLLM:
+        """注入された LLM Mount。"""
+        return self._llm
+
+    @property
+    def _backend(self):
+        """BND-003 で削除する旧参照。新コードは ``llm`` を使う。"""
+        return unwrap_llm(self._llm)
 
     @property
     def fallback_used(self) -> bool:
@@ -95,12 +106,7 @@ class SceneAnalyzer:
         context: str = "",
     ) -> list[AnalyzedSegment]:
         self._fallback_used = False
-        effective = getattr(self._backend, "effective_output_limit", None)
-        cap = (
-            effective("scene_analysis", self.max_output_tokens)
-            if callable(effective)
-            else self.max_output_tokens
-        )
+        cap = self._llm.effective_output_limit("scene_analysis", self.max_output_tokens)
 
         def output_for(count):
             return 512 + 96 * count
@@ -203,7 +209,7 @@ class SceneAnalyzer:
             stats["estimated_input_tokens"] += estimate_tokens(system + prompt)
             stats["requested_output_tokens"] += output_for(len(batch))
             try:
-                raw = await self._backend.generate_json(
+                raw = await self._llm.generate_json(
                     prompt,
                     system=system,
                     task="scene_analysis",
