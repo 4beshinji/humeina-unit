@@ -110,6 +110,7 @@ class LLMService(LLMBackend):
                 name: {
                     "model": getattr(transport, "model", None),
                     "protocol": type(transport).__name__,
+                    **(getattr(transport, "identity_extra", None) or {}),
                 }
                 for name, transport in self.transports.items()
             },
@@ -123,6 +124,13 @@ class LLMService(LLMBackend):
         else:
             async with self.job_scope(job_id):
                 yield
+
+    def latency_class(self, task: str) -> str:
+        """task の主 provider が即時再生に使えるか（``interactive`` / ``batch``）を返す。"""
+        providers = self._providers_for(task)
+        if not providers:
+            return "interactive"
+        return str(getattr(self.transports[providers[0]], "latency", "interactive"))
 
     def effective_output_limit(self, task: str, requested: int = 4096) -> int:
         """窓の計画と物理要求に共通の出力上限を返す。"""

@@ -74,6 +74,10 @@ YOMIAGE_LLM_PROVIDER=opencode_go
 実API testは課金を避けるため通常skipされ、`RUN_PAID_LLM_TESTS=1`も指定した場合だけ
 実行されます。OpenCode Goへ送る本文のprivacy条件と利用枠を事前に確認してください。
 
+Claude / Codex の定額契約を使う CLI provider の設定は
+[configuration.md](configuration.md) を参照してください。実 CLI を呼ぶ test は
+`RUN_SUBSCRIPTION_LLM_TESTS=1` を指定し、CLI がログイン済みの場合だけ実行されます。
+
 ### llama.cpp（明示的に有効化するローカルLLM）
 
 2026-08-29時点でQwen公式の最新open-weight世代はQwen3.8です。標準モデルIDは

@@ -66,5 +66,6 @@ testpaths = ["tests"]
 markers = [
     "e2e: tests that exercise real external services",
     "paid_llm: tests that can consume explicitly authorized paid LLM quota",
+    "subscription_llm: tests that call a logged-in Claude or Codex CLI subscription",
     "packaging: tests that validate an installed wheel outside the repository checkout",
 ]

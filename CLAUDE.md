@@ -39,7 +39,8 @@ uv run yomiage serve                        # 既定 127.0.0.1:8030
 
 - E2E（`tests/e2e/`, marker `e2e`）は実サービスが無ければ skip。llama.cpp 系は
   `RUN_LLAMA_CPP_E2E=1` / `RUN_LLAMA_CPP_QUALITY_E2E=1`、有料 LLM（marker `paid_llm`）は
-  `RUN_PAID_LLM_TESTS=1` と `OPENCODE_GO_API_KEY` が必要。有料テストは明示の許可なしに実行しない。
+  `RUN_PAID_LLM_TESTS=1` と `OPENCODE_GO_API_KEY`、定額契約の Claude / Codex CLI
+  （marker `subscription_llm`）は `RUN_SUBSCRIPTION_LLM_TESTS=1` が必要。有料・定額のテストは明示の許可なしに実行しない。
 - VOICEVOX は `infra/` の Docker Compose で起動する。
 
 ## アーキテクチャ

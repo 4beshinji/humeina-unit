@@ -62,6 +62,25 @@ llm:
       context_tokens: 131072
       min_output_tokens: 2048
       enabled: true
+    # 定額契約の公式 CLI を非対話で起動する provider。ログインは各 CLI 側で行う。
+    # 1 要求ごとにプロセスを起動するため遅く、事前スキャン・batch・比較向け。
+    claude_cli:
+      type: claude_cli
+      command: claude
+      model: ${YOMIAGE_CLAUDE_MODEL:-haiku}
+      context_tokens: 200000
+      timeout_seconds: 180
+      max_concurrency: 1
+      enabled: false
+    codex_cli:
+      type: codex_cli
+      command: codex
+      model: ${YOMIAGE_CODEX_MODEL:-}   # 空なら Codex CLI 側の既定モデル
+      context_tokens: 200000
+      timeout_seconds: 180
+      max_concurrency: 1
+      extra_args: ["-c", 'model_reasoning_effort="low"']
+      enabled: false
   routes:
     default: {provider: opencode_go, max_output_tokens: 16384}
     scene_analysis: {provider: opencode_go, max_output_tokens: 16384}

@@ -19,6 +19,7 @@ class LLMProtocol(StrEnum):
     MESSAGES = "messages"
     OLLAMA_CHAT = "ollama_chat"
     GEMINI = "gemini"
+    AGENT_CLI = "agent_cli"
 
 
 class LLMTransport(ABC):
@@ -27,6 +28,8 @@ class LLMTransport(ABC):
     provider: str
     model: str
     protocol: LLMProtocol
+    # "interactive" は即時再生でも使える応答時間、"batch" は事前スキャン・batch 向け。
+    latency: str = "interactive"
 
     @abstractmethod
     async def complete(self, request: LLMRequest) -> LLMResponse:

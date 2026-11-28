@@ -3,7 +3,7 @@
 - **状態**: Proposed（2026-11-29 初版、同日レビューを反映して改訂）
 - **関連 ADR**: [ADR-0004](../adr/ADR-0004-pronunciation-expression-llm-boundaries.md)
 - **前提文書**: [speech-quality-refactoring-plan.md](speech-quality-refactoring-plan.md)（SQ-001〜007 の契約を引き継ぐ）
-- **進捗**: BND-001・BND-003・BND-002 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
+- **進捗**: BND-001・BND-003・BND-002・BND-005・BND-009 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
 
 ## 0. 目的と設計原則
 
@@ -462,29 +462,55 @@ llm:
 `LLMTransport` の実装として、1 要求につき 1 プロセスを起動する。`LLMService` の route / fallback /
 cache / job 予算 / identity はそのまま使える。
 
-| 項目 | Claude Code（2.1.332 の `--help` で確認） | Codex CLI（0.170.0 の `--help` で確認） |
+| 項目 | Claude Code 2.1.332 | Codex CLI 0.170.0 |
 |---|---|---|
-| 非対話実行 | `claude -p`、プロンプトは stdin | `codex exec -`、プロンプトは stdin |
-| 構造化出力 | `--output-format json` と `--json-schema` | `--output-schema FILE` と `-o FILE`（最終応答） |
+| 非対話実行 | `claude -p`、プロンプトは stdin | `codex exec … -`、プロンプトは stdin |
+| 応答 | `--output-format json` の `result`（文字列）と `structured_output` | `-o FILE` の最終応答。`--json` の `turn.completed` に usage |
+| 構造化出力 | `--json-schema` | `--output-schema FILE` |
 | system プロンプト | `--system-prompt` | 専用フラグ無し。プロンプト先頭に置く |
-| ツールの無効化 | `--tools ""`、`--strict-mcp-config` | `-s read-only` |
+| ツールの無効化 | `--tools ""`、`--strict-mcp-config`、`--setting-sources ""` | `-s read-only` と `--disable shell_tool --disable unified_exec` |
 | 状態を残さない | `--no-session-persistence` | `--ephemeral`、`--skip-git-repo-check` |
-| ログイン確認 | `claude auth status` | `codex login status` |
+| ログイン確認 | `claude auth status`（JSON の `loggedIn`） | `codex login status`（終了コード） |
+| エラー | 終了コード 1、JSON の `is_error` と `api_error_status` | 終了コード 1、stderr の `ERROR:` 行 |
 
-- **本文は信頼できない入力**: 読み上げ対象の Web 本文がそのままプロンプトに入る。エージェント CLI は
-  本来ツールを実行できるので、ツール無効化のフラグを必須とし、作業ディレクトリは空の一時ディレクトリ、
-  環境変数は許可リスト（`PATH`, `HOME`, locale など）だけを渡す。`YOMIAGE_*` や他 provider の
-  API key は渡さない。プロジェクトの設定・hook・MCP を読み込ませない。
-- **JSON の形**: 両 CLI の schema は最上位が object であることを前提にする。読み提案の応答は
-  `{"items": [...]}` に統一し、HTTP provider では従来の配列も受け付ける。
-- **指定できない値**: `temperature` と `max_tokens` は CLI では指定できない。無視したことを
-  `analysis_identity` に記録し、`effective_output_limit` は窓分割の計算にだけ使う。
-- **エラー分類**: コマンドが無い・未ログインは `unavailable`、利用上限の応答は `rate_limit`、
-  時間切れは子プロセスを終了させて `timeout`。いずれも既存の fallback 条件に乗る。
+2026-11-29 に実機（定額ログイン済みの Claude Code と Codex CLI）で確認した結果:
+
+- 上表の起動方法で、両 CLI とも読み提案の JSON を返す。所要時間は 1 要求あたり Claude（haiku）が
+  約 3〜4 秒、Codex が約 5〜7 秒。
+- **Codex は `-s read-only` だけではシェルを実行でき、ローカルのファイルを読める**（本文に仕込んだ
+  指示で `/etc/hostname` を読んで回答に含めた）。`--disable shell_tool --disable unified_exec` を
+  付けると実行も読み取りもできなくなる。この二つを必須の引数とする。
+- Claude は `--tools ""` で、同じ指示に対して「ツールが使えない」と答え、何も実行しなかった。
+- Codex は 1 要求あたり約 4 万 input tokens（大半は cache 済み）をハーネス自身が使う。既定 YAML では
+  `extra_args` で `model_reasoning_effort="low"` を指定する。
+- Codex の stderr はプロンプトを復唱する。エラー分類には `ERROR` で始まる行だけを使い、
+  CLI の出力はエラーメッセージにも log にも入れない。
+- `--bare` は使わない（keychain を読まないため定額ログインを使えない、と `--help` に記載がある。
+  実機では試していない）。
+- 利用上限に達したときの出力は再現できていない。HTTP 429 と文言（`rate limit` / `usage limit` など）で
+  `rate_limit` に分類する実装で、実際の文言は未確認。
+- 各契約の自動実行に関する利用条件は、本計画では確認していない。利用者が確認する。
+
+実装の要点:
+
+- **本文は信頼できない入力**: ツール無効化の引数を必須とし、作業ディレクトリは要求ごとの空の
+  一時ディレクトリ、環境変数は許可リスト（`PATH`, `HOME`, locale, `XDG_*`, `CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`, proxy）だけを渡す。API key と `YOMIAGE_*` は渡さない。
+- **残るツール**: Codex は上記の無効化後も `web__run`（Web 取得）、`view_image`、サブエージェント系の
+  ツールを持つ。ファイルを読む手段は画像表示だけになるが、完全な無効化ではない。
+- **JSON の形**: 両 CLI の構造化出力は最上位が object の schema を前提にする。transport は最上位が
+  object の schema だけを CLI へ渡す。配列が最上位の既存 schema（読み提案・場面分析）は渡さず、
+  プロンプトの指示と `LLMService.generate_json` の検証に任せる。Codex へ渡す schema は strict
+  （全 property が required、`additionalProperties: false`）である必要がある。
+  初版の「応答を `{"items": [...]}` に統一する」は、既存の配列応答がそのまま通るため見送った。
+- **指定できない値**: `temperature` と `max_tokens` は CLI では指定できない。`analysis_identity` の
+  provider ごとの項目に `sampling: provider_default` を記録する。
+- **エラー分類**: コマンドが無い・未ログインは `unavailable`、利用上限は `rate_limit`、時間切れは
+  プロセスグループごと終了させて `timeout`。いずれも既存の fallback 条件に乗る。
 - **同時実行**: `max_concurrency`（既定 1）で直列化する。
-- 上表のフラグは `--help` の記載を確認しただけで、実際の応答形式（`structured_output` の位置、
-  usage の有無、未ログイン時の終了コード、`--bare` が定額ログインで使えないこと）は BND-009 の
-  先行確認で確定する。
+- **遅延の区分**: transport の `latency` は `batch`。`LLMService.latency_class(task)` で task の
+  主 provider の区分を取れる。Reader の即時再生で問い合わせを省く処理（§4.1）は、
+  `PronunciationContext.mode` を使う側のタスクで入れる。
 
 ### 7.4 `romanize*`
 
@@ -641,7 +667,7 @@ expression:
     `details.consumers` に `{pronunciation: bool, expression: bool}` を入れる（details は真偽値・数値のみ）。
   - 旧設定ごとの要求列は変更前（8bbe121）の実装で記録し、`tests/test_speech_settings.py` に固定した。
 
-### BND-009: Claude / Codex の CLI provider
+### BND-009: Claude / Codex の CLI provider（実装済み）
 - 先行確認（実機、利用者の明示許可のもとで少数回）: §7.3 の表の応答形式、未ログイン・利用上限時の
   終了コードと出力、ツール無効化が効いていること、各契約の自動実行に関する条件。結果を §7.3 に追記。
 - `llm/transports/agent_cli.py`、provider type `claude_cli` / `codex_cli`、factory と既定 YAML、
@@ -650,6 +676,8 @@ expression:
 - 実機テストは `tests/e2e/` に marker `e2e` と新 marker `subscription_llm` を付け、
   `RUN_SUBSCRIPTION_LLM_TESTS=1` かつ CLI がログイン済みのときだけ実行する。OpenCode Go は既存の
   `paid_llm`（`RUN_PAID_LLM_TESTS=1`）のまま。三つとも同じ読み提案の契約テストを通す。
+  （`tests/e2e/test_llm_subscription.py`。Claude / Codex は 2026-11-29 に実機で通過。
+  OpenCode Go の分は有料テストのため未実行。）
 - 受入: 同じ `ReadingProposer` が三つの provider で同じ形の回答を返す。route の fallback が
   `claude_cli` の `rate_limit` から `opencode_go` へ落ちる。
 - 失敗系: コマンド不在、非 0 終了、時間切れ（子プロセスが残らない）、壊れた JSON、

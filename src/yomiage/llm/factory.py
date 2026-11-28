@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import warnings
 from collections.abc import Mapping
 from typing import Any
@@ -12,6 +13,7 @@ from loguru import logger
 from .catalog import protocol_for_model
 from .protocols import LLMProtocol, LLMTransport
 from .service import LLMService
+from .transports.agent_cli import AGENT_CLI_PROVIDER_TYPES, create_agent_cli_transport
 from .transports.chat_completions import ChatCompletionsTransport
 from .transports.gemini import GeminiTransport
 from .transports.messages import MessagesTransport
@@ -88,6 +90,8 @@ def _transport(
     opencode_session_id: str | None = None,
 ) -> LLMTransport:
     provider_type = str(data.get("type", "llama_cpp"))
+    if provider_type in AGENT_CLI_PROVIDER_TYPES:
+        return create_agent_cli_transport(name, data)
     model = str(data.get("model") or DEFAULT_LOCAL_MODEL)
     base_url = str(data.get("base_url") or data.get("url") or "").rstrip("/")
     api_key = _secret(data.get("api_key"))
@@ -129,15 +133,59 @@ def _transport(
     raise ValueError(f"unsupported protocol for provider '{name}': {protocol}")
 
 
+def _is_loopback_host(host: str) -> bool:
+    normalized = host.strip().lower().rstrip(".")
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def _reject_agent_cli_on_external_bind(
+    config: Mapping[str, Any] | Any, provider_data: Mapping[str, Any]
+) -> None:
+    """非 loopback bind の API では、定額契約の CLI provider を使わせない。
+
+    契約者本人以外の要求で定額契約を消費しないための境界（ADR-0004）。
+    """
+
+    if hasattr(config, "to_legacy_dict"):
+        config = config.to_legacy_dict()
+    server = config.get("server") if isinstance(config, Mapping) else None
+    host = server.get("host") if isinstance(server, Mapping) else None
+    if not isinstance(host, str) or not host.strip() or _is_loopback_host(host):
+        return
+    enabled = sorted(
+        str(name)
+        for name, data in provider_data.items()
+        if isinstance(data, Mapping)
+        and data.get("enabled", True)
+        and str(data.get("type")) in AGENT_CLI_PROVIDER_TYPES
+    )
+    if enabled:
+        raise ValueError(
+            "agent CLI LLM providers cannot be used with a non-loopback API bind: "
+            + ", ".join(enabled)
+        )
+
+
 def create_llm_service(
     config: Mapping[str, Any] | Any,
     *,
     metrics: Any | None = None,
+    route_overrides: Mapping[str, str] | None = None,
 ) -> LLMService:
-    """アプリケーション設定から共有LLMServiceを作成する。"""
+    """アプリケーション設定から共有LLMServiceを作成する。
+
+    ``route_overrides`` は task 名から provider 名への上書きで、provider 比較のように一時的に
+    経路を変えるときに使う。出力上限などの route 設定は元の値を引き継ぐ。
+    """
 
     llm = normalize_llm_config(config)
     provider_data = llm.get("providers") or {}
+    _reject_agent_cli_on_external_bind(config, provider_data)
     opencode_session_id = str(uuid4())
     transports = {
         str(name): _transport(
@@ -160,9 +208,15 @@ def create_llm_service(
     }
     fallback = llm.get("fallback") or {}
     limits = llm.get("limits") or {}
+    routes = dict(llm.get("routes") or {})
+    for task, provider in (route_overrides or {}).items():
+        if provider not in transports:
+            raise ValueError(f"route override for '{task}' names a disabled provider: {provider}")
+        base = routes.get(task) or routes.get("default") or {}
+        routes[str(task)] = {**base, "provider": provider}
     return LLMService(
         transports,
-        routes=dict(llm.get("routes") or {}),
+        routes=routes,
         fallback_order=fallback.get("order") or tuple(transports),
         fallback_on=fallback.get("on")
         or fallback.get(True)

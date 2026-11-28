@@ -109,6 +109,40 @@ news:
   tts: {speed: 1.1}
 ```
 
+### 定額契約の CLI を使う provider（Claude / Codex）
+
+Claude と Codex の定額契約は、端末に入っている公式 CLI を非対話で起動して使います。
+ログインは各 CLI（`claude auth login` / `codex login`）で済ませてください。本ツールは資格情報を
+読みません。既定では無効です。
+
+```yaml
+llm:
+  providers:
+    claude_cli:
+      type: claude_cli
+      command: claude
+      model: ${YOMIAGE_CLAUDE_MODEL:-haiku}
+      enabled: true
+    codex_cli:
+      type: codex_cli
+      command: codex
+      model: ${YOMIAGE_CODEX_MODEL:-}          # 空なら Codex CLI 側の既定モデル
+      extra_args: ["-c", 'model_reasoning_effort="low"']
+      enabled: true
+  routes:
+    romanization: {provider: claude_cli, max_output_tokens: 8192}
+  fallback:
+    order: [opencode_go]
+```
+
+- 1 要求ごとにプロセスを起動するので、1 要求に数秒かかります。事前スキャンや batch 向けです。
+- ツールを無効化し、空の一時ディレクトリと最小限の環境変数で起動します。API key や `YOMIAGE_*` は
+  CLI へ渡しません。Codex は Web 取得などのツールが残るため、完全な無効化ではありません。
+- `temperature` と出力 token 上限は指定できません。`timeout_seconds`（既定 180）と
+  `max_concurrency`（既定 1）は指定できます。
+- API を非 loopback で bind している場合、CLI provider が有効だと起動時にエラーになります。
+- 定額契約を自動実行に使ってよいかは、各契約の利用条件を確認してください。
+
 Provider（接続先）とProtocol（`chat_completions` / `responses` / `messages`）は独立しています。
 OpenCode Go が既定で、API keyは環境変数・KWallet・所有者専用のOpenCode認証ファイルの
 いずれかから実行時にだけメモリへ読み込みます。本文、完全URL、API keyはmetrics、manifest、
