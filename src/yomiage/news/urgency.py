@@ -12,7 +12,7 @@ URGENCY_SYSTEM = """\
 
 
 class UrgencyDetector:
-    """Ollamaによるニュース緊急度スコアリング."""
+    """LLMによるニュース緊急度スコアリング."""
 
     def __init__(self, llm: LLMBackend, threshold: float = 0.8):
         self.llm = llm

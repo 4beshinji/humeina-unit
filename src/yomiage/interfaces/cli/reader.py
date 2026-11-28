@@ -15,12 +15,14 @@ characters_app = typer.Typer(help="キャラクター管理")
 
 
 def read(
-    url: str = typer.Argument(help="読み上げるコンテンツのURL"),
-    provider: str | None = typer.Option(None, "--provider", "-p", help="TTSプロバイダー"),
-    ex_voice: bool = typer.Option(False, "--ex-voice", help="EXボイスクリップを自動挿入"),
+    url: str = typer.Argument(help="読み上げるページのURL（青空文庫・なろう・カクヨム・一般Web）"),
+    provider: str | None = typer.Option(None, "--provider", "-p", help=common.PROVIDER_HELP),
+    ex_voice: bool = typer.Option(
+        False, "--ex-voice", help="EXボイスクリップを自動挿入（EX_VOICE_WAV_DIR の設定が必要）"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="詳細ログ"),
 ) -> None:
-    """URLのコンテンツを読み上げる."""
+    """URLのページ本文を取得して読み上げる."""
 
     common.setup_logging(verbose)
     config = common.load_config()
@@ -40,10 +42,10 @@ def read(
 
 
 def resume(
-    provider: str | None = typer.Option(None, "--provider", "-p", help="TTSプロバイダー"),
+    provider: str | None = typer.Option(None, "--provider", "-p", help=common.PROVIDER_HELP),
     verbose: bool = typer.Option(False, "--verbose", "-v", help="詳細ログ"),
 ) -> None:
-    """最後のブックマークから再開."""
+    """最後に読み上げた作品を、保存した位置から再開."""
 
     common.setup_logging(verbose)
     config = common.load_config()
@@ -60,7 +62,9 @@ def resume(
 
 @voices_app.command("list")
 def voices_list(
-    provider: str | None = typer.Option(None, "--provider", "-p"),
+    provider: str | None = typer.Option(
+        None, "--provider", "-p", help=common.PROVIDER_HELP
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """利用可能ボイス一覧."""
@@ -86,7 +90,7 @@ def voices_list(
 def characters_list(
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """現在の作品のキャラクター一覧."""
+    """保存済みの全作品について、キャラクターとボイス割当を一覧表示."""
 
     common.setup_logging(verbose)
     from ...reader.character_db import DEFAULT_CHAR_DIR
@@ -112,7 +116,7 @@ def characters_assign(
     work_id: str = typer.Option("", help="作品ID（省略時は最新）"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """手動ボイス割当."""
+    """キャラクターにボイスを手動で割り当てて固定する."""
 
     common.setup_logging(verbose)
     from ...reader.character_db import DEFAULT_CHAR_DIR, CharacterDB

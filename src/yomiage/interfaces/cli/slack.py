@@ -11,7 +11,7 @@ from . import common
 
 
 def slack_cmd(
-    action: str = typer.Argument("start", help="start / stop"),
+    action: str = typer.Argument("start", help="start（監視を開始。停止は Ctrl+C）"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Slack監視（optional extra ``slack`` が必要）."""

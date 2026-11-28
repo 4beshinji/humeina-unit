@@ -15,7 +15,7 @@ studio_app = typer.Typer(help="動画作成アシスト（トークソフト動�
 @studio_app.command("synth")
 def studio_synth(
     script_file: Path = typer.Argument(help="台本ファイル (.txt/.csv/.json)"),
-    provider: str | None = typer.Option(None, "--provider", "-p", help="TTSプロバイダー"),
+    provider: str | None = typer.Option(None, "--provider", "-p", help=common.PROVIDER_HELP),
     output: str | None = typer.Option(None, "--output", "-o", help="出力ディレクトリ"),
     fmt: str = typer.Option("ymm4", "--format", "-f", help="ymm4 / plain"),
     pause: float = typer.Option(0.3, "--pause", help="セリフ間ポーズ秒"),
@@ -56,7 +56,7 @@ def studio_synth(
 def studio_preview(
     script_file: Path = typer.Argument(help="台本ファイル"),
     line: int = typer.Option(1, "--line", "-l", help="行番号 (1-based)"),
-    provider: str | None = typer.Option(None, "--provider", "-p", help="TTSプロバイダー"),
+    provider: str | None = typer.Option(None, "--provider", "-p", help=common.PROVIDER_HELP),
     speaker_map: Path | None = typer.Option(
         None, "--speaker-map", help="話者マッピングYAML/JSONパス"
     ),
@@ -81,7 +81,12 @@ def studio_preview(
 
 @studio_app.command("voices")
 def studio_voices(
-    provider: str | None = typer.Option(None, "--provider", "-p", help="プロバイダーでフィルター"),
+    provider: str | None = typer.Option(
+        None,
+        "--provider",
+        "-p",
+        help="voisona / voicevox / voicepeak で絞り込む（未指定時は全Provider）",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """利用可能なボイス一覧."""

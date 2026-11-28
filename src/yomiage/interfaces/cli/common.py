@@ -17,6 +17,9 @@ import typer
 from ...features import MissingExtraError
 from ...features import require_extra as _require_extra
 
+PROVIDER_HELP = "voisona / voicevox / voicepeak（未指定時は設定値）"
+"""TTS Provider を選ぶ CLI option の共通 help。"""
+
 
 def _compat_helper(name: str) -> Callable[..., Any]:
     """``yomiage.cli`` の互換 helper を遅延解決する。"""

@@ -104,3 +104,34 @@ def test_nested_tuner_composition_keeps_legacy_profile_patch_points(
     monkeypatch.setattr(cli, "_load_voicepeak_profile", patched_profile)
     with pytest.raises(PatchedProfile):
         composition.create_voicepeak_tuner({}, "narrator")
+
+
+def _help_text(*command: str) -> str:
+    """罫線と折り返しを除いた help 本文を返す。"""
+
+    result = CliRunner().invoke(app, [*command, "--help"], env={"COLUMNS": "200"})
+    assert result.exit_code == 0, result.stdout
+    return "".join(ch for ch in result.stdout if not ch.isspace() and ch not in "│╭╮╰╯─")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("read",), ("resume",), ("voices", "list"), ("news",), ("studio", "synth")],
+)
+def test_provider_option_help_lists_supported_engines(command: tuple[str, ...]) -> None:
+    text = _help_text(*command)
+
+    for engine in ("voisona", "voicevox", "voicepeak"):
+        assert engine in text
+
+
+def test_help_does_not_advertise_removed_or_unimplemented_behavior() -> None:
+    assert "Ollama" not in _help_text("news")
+    assert "start/stop" not in _help_text("slack")
+    assert "VoiSona" in _help_text("tune")
+
+
+def test_slack_rejects_unimplemented_stop_action() -> None:
+    result = CliRunner().invoke(app, ["slack", "stop"])
+
+    assert "Unknown action: stop" in result.stdout

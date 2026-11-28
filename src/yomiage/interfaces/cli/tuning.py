@@ -8,7 +8,7 @@ import typer
 
 from . import common
 
-tune_app = typer.Typer(help="ボイスプロファイル チューニングツール")
+tune_app = typer.Typer(help="VoiSona ボイスプロファイル チューニングツール")
 voicepeak_tune_app = typer.Typer(help="VOICEPEAK ボイスプロファイル チューニングツール")
 
 

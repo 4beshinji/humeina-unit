@@ -10,14 +10,16 @@ from . import common
 
 
 def news(
-    action: str = typer.Argument("daily", help="daily / check"),
-    provider: str | None = typer.Option(None, "--provider", "-p", help="TTSプロバイダー"),
-    output: str | None = typer.Option(None, "--output", "-o", help="音声ファイル出力先"),
+    action: str = typer.Argument("daily", help="daily（日次サマリ） / check（速報チェック）"),
+    provider: str | None = typer.Option(None, "--provider", "-p", help=common.PROVIDER_HELP),
+    output: str | None = typer.Option(
+        None, "--output", "-o", help="daily の音声を保存する WAV パス（指定時は再生しない）"
+    ),
     gemini_key: str | None = typer.Option(
         None,
         "--gemini-key",
         envvar="GEMINI_API_KEY",
-        help="Gemini APIキー（Ollamaフォールバック用）",
+        help="Gemini APIキー（設定したLLMが使えない時のフォールバック先に追加）",
     ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:

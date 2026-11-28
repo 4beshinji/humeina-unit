@@ -13,7 +13,7 @@ batch_app = typer.Typer(help="バッチ読み上げパイプライン")
 
 @batch_app.command("analyze")
 def batch_analyze(
-    url: str = typer.Argument(help="小説のURL"),
+    url: str = typer.Argument(help="作品のURL（青空文庫・なろう・カクヨム・一般Web）"),
     mode: str | None = typer.Option(
         None, "--mode", "-m", help="voisona / voicevox / voicepeak（未指定時は設定値）"
     ),
@@ -74,7 +74,7 @@ def batch_concat(
     cleanup: bool = typer.Option(False, "--cleanup", help="結合後に個別ファイル削除"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """Phase C: WAVファイル結合."""
+    """Phase C: 合成済み音声を1ファイルに結合（wav / mp3 / flac）."""
 
     common.setup_logging(verbose)
     config = common.load_config()
@@ -88,7 +88,7 @@ def batch_concat(
 
 @batch_app.command("run")
 def batch_run(
-    url: str = typer.Argument(help="小説のURL"),
+    url: str = typer.Argument(help="作品のURL（青空文庫・なろう・カクヨム・一般Web）"),
     mode: str | None = typer.Option(
         None, "--mode", "-m", help="voisona / voicevox / voicepeak（未指定時は設定値）"
     ),
@@ -97,10 +97,12 @@ def batch_run(
     fmt: str = typer.Option("wav", "--format", "-f", help="wav / mp3 / flac"),
     cleanup: bool = typer.Option(False, "--cleanup", help="結合後に個別ファイル削除"),
     video: bool = typer.Option(False, "--video", help="動画も生成"),
-    style: str = typer.Option("subtitle", "--style", "-s", help="subtitle / portrait"),
+    style: str = typer.Option(
+        "subtitle", "--style", "-s", help="subtitle（字幕） / portrait（立ち絵付き）"
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
-    """A + B + C (+ D) フルパイプライン."""
+    """分析・合成・結合を一括実行（--video で動画生成まで）."""
 
     common.setup_logging(verbose)
     config = common.load_config()
@@ -144,7 +146,9 @@ def batch_subtitle(
 @batch_app.command("video")
 def batch_video(
     work_id: str = typer.Argument(help="作品ID"),
-    style: str = typer.Option("subtitle", "--style", "-s", help="subtitle / portrait"),
+    style: str = typer.Option(
+        "subtitle", "--style", "-s", help="subtitle（字幕） / portrait（立ち絵付き）"
+    ),
     output: str = typer.Option("output", "--output", "-o", help="出力ディレクトリ"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
