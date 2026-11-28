@@ -1,6 +1,8 @@
 # システムアーキテクチャ
 
-`humeina-unit` は、CLI・FastAPI・Python SDK が同じ application service と成果物境界を使う
+`humeina-unit` の中心は、合成前のテキストから読み・話者・場面・感情を決める分析と、その結果を
+保持する発話計画（`UtterancePlan`）です。CLI・FastAPI・Python SDK・合成エンジンとの接続は、
+同じ application service と成果物境界を使ってこの結果を届ける外側の層です。全体は
 モジュラーモノリスです。Provider ごとの常駐サービスをこのリポジトリ内で分割運用する構成では
 ありません。
 

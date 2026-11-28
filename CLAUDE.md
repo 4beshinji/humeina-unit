@@ -4,10 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## 概要
 
-VoiSona Talk / VOICEVOX / VOICEPEAK を切り替えて日本語テキスト（青空文庫・なろう・カクヨム・一般 Web）を
-読み上げる Python 3.12+ の CLI / FastAPI / Python SDK。NLP 分析（分類・話者・シーン・感情）→ 発話計画 →
-音声合成 → 成果物管理を単一プロセスのモジュラーモノリスとして提供する。Firefox 拡張
-（`browser-extension/firefox/`）からページ本文を読み上げる経路もある。
+合成音声ソフトの弱い辞書と単調な読みを、辞書・ルール・LLM で補う日本語読み上げの品質改善ツール
+（Python 3.12+）。もともと VOICEROID EX+ の辞書を LLM で補う目的で設計された。中核は、読み補正
+（明示修正 > ルビ > 作品辞書 > 共通辞書 > LLM 提案、数式・英字）、構造分類と根拠のある話者確定、
+`llm_policy` で範囲を絞った場面・感情分析、声パラメータへの変換、それらを保持する発話計画である。
+
+合成エンジン（VoiSona Talk / VOICEVOX / VOICEPEAK）との接続、CLI / FastAPI / Python SDK / Firefox 拡張
+（`browser-extension/firefox/`）、Batch・動画・Studio・ニュース・Slack は、この結果を届ける周辺機能として
+扱う。ドキュメントも音声品質を主、接続を従として書く。単一プロセスのモジュラーモノリス。
 
 HEMS/MQTT 連携、SPICE 再生、常駐クラウドサービスは現行アーキテクチャに含まれない。
 

@@ -23,7 +23,7 @@ from .interfaces.cli import tuning as _tuning
 
 app = typer.Typer(
     name="yomiage",
-    help="高品質な音声読み上げシステム",
+    help="合成音声の読みと演じ分けを辞書とLLMで補う日本語読み上げツール",
     no_args_is_help=True,
 )
 

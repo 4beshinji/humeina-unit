@@ -1,197 +1,219 @@
 # humeina-unit
 
-Web 小説や記事の日本語テキストを、VOICEVOX・VoiSona Talk・VOICEPEAK で読み上げるツールです。
-台詞と地の文を見分け、場面や感情に合わせて読み方を変えます。その場で聞くことも、作品を
-まるごと音声ファイルや動画にすることもできます。
+合成音声ソフトの「読み」と「演じ分け」を、辞書と LLM で補う日本語読み上げツールです。
 
-コマンドは `yomiage` です。CLI のほかに、Firefox 拡張・REST API・Python SDK からも使えます。
+合成音声ソフトに付属する辞書は、人名・作品固有の語・英字・数式をよく読み間違えます。また、
+台詞と地の文を区別せずに同じ調子で読みます。このプロジェクトは、合成前のテキストを分析して
+次のことを行います。
 
-## できること
+- 正しい読みを決める
+- 誰が話しているか、どんな場面・感情かを判断する
+- 判断に合わせて読み上げのパラメータを調整する
 
-| やりたいこと | 使うもの |
+計算資源を大量に使う LLM は、ルールと辞書で決めきれない箇所にだけ使います。
+
+> **背景**: もともとは VOICEROID EX+ の弱い辞書を LLM で補う目的で設計されました。現在の
+> 合成先は VoiSona Talk・VOICEVOX・VOICEPEAK です。名前は、異常な計算資源を要求する LLM を
+> 『ARMORED CORE V』のオーバードウェポン（OW）に見立てたものです。OW は規格外の兵器を AC に
+> 無理やり接続する装備で、装着すると「不明なユニットが接続されました」と警告されます。
+> あなたのボイロ（広義）に不明なユニットを接続させましょう！
+
+## 音声品質の改善でやっていること
+
+### 1. 読みを直す
+
+合成エンジンに渡す前に、次の優先順位で読みを決めます。
+
+| 優先度 | 読みの出どころ | 例 |
+| --- | --- | --- |
+| 1 | 出現箇所ごとの明示修正 | この 1 か所だけ「一日」を「いちにち」と読む |
+| 2 | 原文のルビ | `<ruby>小鳥遊<rt>たかなし</rt></ruby>` |
+| 3 | 作品辞書 | この作品の人名・地名・造語 |
+| 4 | 共通辞書 | どの作品でも同じ読みになる語 |
+| 5 | LLM の提案 | 英字語句などの読み候補（人が確認してから辞書に入れる） |
+
+- **ルビ:** 青空文庫・なろう・カクヨムのルビは捨てずに、位置付きの読みとして保持します。
+- **数式と英字:** 数式は同梱の数式辞書で、英字は静的な辞書と LLM で読める形に変えます。
+- **原文の保持:** 原文はそのまま残し、合成用の本文だけを書き換えます。そのため字幕や
+  表示用のテキストは崩れません。
+- **LLM の提案:** 自動では辞書に入りません。未確認の候補として別ファイルに保存されます。
+
+### 2. 台詞・話者・場面を見分ける
+
+- **分類:** 本文を地の文・台詞（`「」`）・心内語（`（）` や `『』`）に分けます。複数行にわたる台詞も、
+  ひとつの発話として扱います。
+- **話者:** 話者は、発話動詞や既知の人物などの根拠があるときだけ確定します。根拠がなければ
+  「未解決」のまま残し、当て推量で埋めません。
+- **場面・感情:** 場面（戦闘・日常など）と感情（喜び・悲しみなど）は LLM が判断します。
+  判断結果は `scene_params.yaml` の規則で速度・ピッチ・抑揚などに変換されます。
+
+### 3. LLM を必要な箇所だけに使う
+
+`analysis.llm_policy` で、LLM に送る範囲を選べます。
+
+| `llm_policy` | 動作 | 向いている用途 |
+| --- | --- | --- |
+| `off` | LLM を使わず、辞書・ルビ・ルールだけで読む | 一般の文章、LLM を用意できない環境 |
+| `selective` | 未解決の台詞・心内語だけを LLM に送る | 小説を少ない計算量で読む |
+| `full`（既定） | 場面区切り以外をすべて LLM で分析する | 小説の全体に演出を付ける |
+
+1 回に送る量は、モデルの文脈長と出力の上限から計算して分割します。分析結果は発話計画
+（UtterancePlan）として保存されます。辞書を変えたときだけ分析をやり直します。合成エンジンを
+変えただけなら、保存済みの分析を再利用します。
+
+### 4. 声を自分好みに合わせる
+
+| エンジン | 調整方法 |
 | --- | --- |
-| Web 小説（青空文庫・小説家になろう・カクヨム）や Web 記事を聞く | `yomiage read <URL>` |
-| 途中でやめた作品を続きから聞く | `yomiage resume` |
-| ブラウザで開いているページや選択範囲を聞く | [Firefox 拡張](docs/firefox-extension.md) |
-| 作品をまるごと音声ファイル（wav / mp3 / flac）や字幕付き動画にする | `yomiage batch run <URL>` |
-| 台本から動画用の音声素材を作る（YMM4 形式など） | `yomiage studio synth <台本>` |
-| 声・話速などを調整する、キャラクターに声を割り当てる | `yomiage configure` / `tune`（VoiSona） / `vp-tune`（VOICEPEAK） / `voices` / `characters` |
-| ニュース RSS や Slack を読み上げる（追加インストールが必要） | `yomiage news` / `yomiage slack` |
-| 自分のプログラムから使う | [REST API](docs/api-reference.md) / [Python SDK](docs/sdk-reference.md) |
+| VOICEVOX | `yomiage configure` で話速・ピッチ・抑揚・音量を試聴しながら調整する |
+| VoiSona Talk | `yomiage tune` で、パラメータ範囲・人物の型（アーキタイプ）別プリセット・感情・ノイズを順に詰める |
+| VOICEPEAK | `yomiage vp-tune` で同じ手順を行う |
 
-## 必要なもの
+キャラクターごとの声は `yomiage characters assign <名前> <ボイスID>` で固定できます。
 
-- Linux（Ubuntu 22.04 以降を推奨）と Python 3.12 以降
-- [uv](https://docs.astral.sh/uv/)（Python の依存管理ツール）
-- 音声合成エンジン（次のいずれか 1 つ以上）
-  - **VOICEVOX**: 無料。Docker で起動できるので、初めての方にはこれがおすすめです。
-  - **VoiSona Talk**: Windows VM 上で動かします。
-  - **VOICEPEAK**: ローカルにインストールした CLI を使います。
-- ffmpeg（音声の結合や動画の生成に使います）
-- 再生用の `aplay`（ALSA）。無い場合は `sounddevice` で再生します。
-- 場面・感情の分析に使う LLM（任意）
-  - 既定はクラウドの OpenCode Go で、API key が必要です。
-  - ローカルの llama.cpp も選べます。
-  - LLM が使えない場合も読み上げはできますが、場面・感情に合わせた読み分けは既定の読み方になります。
+> 誤読数や自然さの聴感評価、実モデルでの精度・計算量の測定はまだ終わっていません
+> （[改善計画](docs/improvement/speech-quality-refactoring-plan.md) の第 9 節）。
 
-## はじめかた（VOICEVOX の例）
+## はじめかた
 
-### 1. インストール
+必要なもの:
+
+- Linux と Python 3.12 以降
+- [uv](https://docs.astral.sh/uv/)
+- ffmpeg と `aplay`
+- 合成エンジン 1 つ（ここでは無料の VOICEVOX を Docker で使います）
 
 ```bash
 git clone https://github.com/4beshinji/humeina-unit.git
 cd humeina-unit
-uv sync --extra all        # ニュース・Slack・動画の追加機能も含めて入れる場合
+uv sync
 sudo apt install ffmpeg alsa-utils
-```
 
-本体だけでよい場合は `uv sync` でも構いません。追加機能は後から `--extra news` などで足せます。
-詳しくは [インストール](docs/installation.md#optional-extra) を参照してください。
-
-### 2. VOICEVOX を起動する
-
-```bash
-docker compose -f infra/docker-compose.yml up -d voicevox
-curl http://localhost:50021/version      # バージョンが返れば起動しています
-```
-
-### 3. 初期設定をする
-
-```bash
-uv run yomiage configure
-```
-
-対話形式で次の項目を順に選びます。
-
-1. 使う LLM と音声エンジン
-2. OpenCode Go の API key の保管方法
-3. VOICEVOX のキャラクターとスタイル
-4. 話速・ピッチ・抑揚・音量
-
-値を変えるたびに試聴できます。API key は設定ファイルには書かれず、使える環境では KWallet に
-保管されます（[API key 保管方針](docs/credential-storage.md)）。
-
-### 4. 読み上げる
-
-```bash
+docker compose -f infra/docker-compose.yml up -d voicevox   # VOICEVOX を起動
+uv run yomiage configure                                    # LLM・声・API key を対話で設定
 uv run yomiage read "https://www.aozora.gr.jp/cards/000879/files/127_15260.html"
 ```
 
-途中で止めたら、`uv run yomiage resume` で続きから再開できます。
+- **LLM の既定:** クラウドの OpenCode Go です（API key が必要）。
+  ローカルの llama.cpp を使う場合は、`YOMIAGE_LOCAL_LLM_ENABLED=true` と
+  `YOMIAGE_LLM_PROVIDER=local` を設定します。
+- **LLM が使えない場合:** 辞書とルールだけで読み上げます。
+- **途中でやめた場合:** `uv run yomiage resume` で続きから再開できます。
 
-## 使いかた
+## 辞書と分析範囲の設定
 
-### その場で聞く
+ユーザー設定（`~/.config/humeina-unit/config.yaml`）に次のように書きます。
 
-```bash
-uv run yomiage read "<URL>"                 # 設定した音声エンジンで読み上げる
-uv run yomiage read "<URL>" -p voicevox     # 音声エンジンを指定する
-uv run yomiage resume                       # 最後に聞いた位置から再開する
+```yaml
+analysis:
+  content_kind: novel          # plain（一般文章） / novel（小説） / script（台本）
+  llm_policy: selective        # off / selective / full
+  common_dictionary: dictionaries/common.yaml
+  work_dictionary: dictionaries/my-novel.yaml
+  suggest_readings: true       # 英字語句の読みを LLM に提案させる
+  reading_proposals: dictionaries/proposed.yaml   # 提案の保存先（未確認）
 ```
 
-### 音声ファイル・動画にする
+辞書ファイルの例です。`before` / `after` を付けると、前後の文字列が一致する箇所だけに適用されます。
 
-```bash
-uv run yomiage batch run "<URL>"                          # 分析 → 合成 → 結合
-uv run yomiage batch run "<URL>" --chapters 1-5 -f mp3    # 章を絞って mp3 で出力する
-uv run yomiage batch run "<URL>" --video                  # 動画も作る
-uv run yomiage batch status <作品ID>                      # 進み具合を見る
-uv run yomiage batch retry <作品ID>                       # 失敗した文だけ合成し直す
+```yaml
+schema_version: 1
+status: confirmed
+entries:
+  - id: takanashi
+    surface: 小鳥遊
+    reading: たかなし
+    version: "1"
+  - id: first-day
+    surface: 一日
+    reading: ついたち
+    version: "1"
+    after: に集合
 ```
 
-成果物は出力ディレクトリ（既定 `~/.local/share/humeina-unit/output/`）の
-`works/{作品ID}/runs/{実行ID}/` に作られます（出力先は `-o` で変更できます）。作品 ID はこのパスの `works/` の次の部分です。合成に失敗した文が
-残っている間は、欠けた音声を結合しません。詳しくは [Batch パイプライン](docs/batch-pipeline.md)
-を参照してください。
+LLM の提案は `status: proposed` のファイルに保存されます。内容を確認し、正しいものだけを
+確認済みの辞書へ移してから使います。詳しくは [設定リファレンス](docs/configuration.md#analysis)
+と [NLP パイプライン](docs/nlp-pipeline.md) を参照してください。
 
-### ブラウザから聞く
+## おまけ: 接続と周辺機能
 
-`uv run yomiage serve` でローカルサーバーを起動し、Firefox 拡張を読み込みます。
-ログインが必要なページや JavaScript で描画されるページも、表示中の本文を読み上げられます。
-導入方法は [Firefox 拡張](docs/firefox-extension.md) を参照してください。
+品質改善の結果は、次の経路から使えます。いずれも同じ発話計画と合成処理を通るため、
+どの入口でも読みと演じ分けは変わりません。
 
-### 動画用の音声素材を作る
+### 合成エンジン
 
-```bash
-uv run yomiage studio synth script.txt --format ymm4
-```
-
-台本（.txt / .csv / .json）の各台詞を合成して、YMM4 で取り込める形式で書き出します。
-
-### プログラムから使う
-
-```bash
-uv run yomiage serve        # http://127.0.0.1:8030 で起動
-curl -X POST http://127.0.0.1:8030/api/yomiage/synthesize \
-  -H 'Content-Type: application/json' \
-  -d '{"text":"テスト読み上げです","output_format":"wav"}' --output output.wav
-```
-
-Python から使う場合は `from yomiage import TTSBridge, TextAnalyzer, Pipeline` で import します
-（[Python SDK](docs/sdk-reference.md)）。
-
-自分の PC 以外からもつながるように公開する場合は、`YOMIAGE_API_TOKEN` を必ず設定してください。
-token がないと起動しません。`/health` 以外の API には Bearer 認証がかかります。TLS や Firewall は
-自分で用意してください（[REST API](docs/api-reference.md)）。
-
-## 音声エンジンと LLM の切り替え
-
-`configure` で選んだ設定のほかに、環境変数でも切り替えられます。`read` と `batch` では
-コマンドのオプションでも指定できます。
-
-| 対象 | 選択肢 | 指定方法 |
+| エンジン | 接続方法 | 指定方法 |
 | --- | --- | --- |
-| 音声エンジン | `voicevox`（既定） / `voisona` / `voicepeak` | `YOMIAGE_TTS_PRIMARY_PROVIDER`、`read -p`、`batch run --mode` |
-| LLM | `opencode_go`（既定） / `local`（llama.cpp） | `YOMIAGE_LLM_PROVIDER` |
+| VOICEVOX（既定） | Docker の HTTP Engine | `-p voicevox` |
+| VoiSona Talk | Windows VM 上の REST API | `-p voisona` |
+| VOICEPEAK | ローカルの CLI | `-p voicepeak` |
 
-ローカル LLM は、明示的に有効にしたときだけ使われます。
+既定のエンジンは `YOMIAGE_TTS_PRIMARY_PROVIDER` で変えられます。失敗時に別のエンジンへ切り替える
+設定もあります（[TTS Provider](docs/tts-providers.md)）。
 
-```bash
-YOMIAGE_LOCAL_LLM_ENABLED=true YOMIAGE_LLM_PROVIDER=local uv run yomiage read "<URL>"
-```
+### 入口
 
-VoiSona Talk・VOICEPEAK・llama.cpp の準備方法は [インストール](docs/installation.md) と
-[TTS Provider](docs/tts-providers.md) を参照してください。
+| 入口 | 使い方 |
+| --- | --- |
+| その場で聞く | `yomiage read <URL>`（青空文庫・なろう・カクヨム・一般 Web）/ `yomiage resume` |
+| 音声ファイル・動画にする | `yomiage batch run <URL>`（`-f mp3`、`--chapters 1-5`、`--video`）、`batch status <作品ID>`、`batch retry <作品ID>` |
+| Firefox で開いているページ | `yomiage serve` を起動して [Firefox 拡張](docs/firefox-extension.md) を読み込む |
+| 動画用の台本素材 | `yomiage studio synth script.txt --format ymm4` |
+| REST API | `yomiage serve`（既定 `127.0.0.1:8030`）、[REST API](docs/api-reference.md) |
+| Python SDK | `from yomiage import TTSBridge, TextAnalyzer, Pipeline`、[Python SDK](docs/sdk-reference.md) |
+| ニュース RSS・Slack | `uv sync --extra news` / `--extra slack` を入れてから `yomiage news` / `yomiage slack` |
 
-## 設定ファイルの場所
+- **出力先:** Batch の成果物は `~/.local/share/humeina-unit/output/works/{作品ID}/runs/{実行ID}/` に
+  作られます（`-o` か `YOMIAGE_OUTPUT_DIR` で変更できます）。合成に失敗した文が残っている間は、
+  欠けた音声を結合しません（[Batch パイプライン](docs/batch-pipeline.md)）。
+- **外部公開:** API を自分の PC の外に公開する場合は `YOMIAGE_API_TOKEN` が必須です。TLS や
+  Firewall は自分で用意してください。
+
+### 設定ファイルの場所
 
 | 内容 | 既定の場所 | 変更する環境変数 |
 | --- | --- | --- |
-| ユーザー設定・`.env`・プロファイル | `~/.config/humeina-unit/` | `YOMIAGE_USER_CONFIG_DIR` |
+| ユーザー設定・辞書・`.env`・プロファイル | `~/.config/humeina-unit/` | `YOMIAGE_USER_CONFIG_DIR` |
 | データ（ブックマークなど） | `~/.local/share/humeina-unit/` | `YOMIAGE_DATA_DIR` |
-| 出力（音声・動画） | `~/.local/share/humeina-unit/output/` | `YOMIAGE_OUTPUT_DIR`、`batch` の `-o` |
+| 出力（音声・動画） | `~/.local/share/humeina-unit/output/` | `YOMIAGE_OUTPUT_DIR` |
 
-接続先や secret は `~/.config/humeina-unit/.env` か環境変数で指定します。リポジトリの
-`.env.example` が雛形です。標準設定はパッケージに同梱されています。リポジトリ直下の `config/` は
-読み込まれません。詳しくは [設定リファレンス](docs/configuration.md) を参照してください。
+標準設定はパッケージに同梱されています。リポジトリ直下の `config/` は読み込まれません。
 
 ## うまくいかないとき
 
 | 症状 | 確認すること |
 | --- | --- |
+| 固有名詞を読み間違える | 作品辞書に登録したか。ルビのあるページなら取得元の本文にルビが残っているか |
+| 台詞の話者が決まらない | 根拠がない台詞はわざと未解決にしている。`llm_policy` を `selective` / `full` にする |
+| 場面・感情に合わせた読み分けがされない | `llm_policy` が `off` になっていないか、LLM の API key・接続先 |
 | 音が出ない | `aplay` が入っているか。`curl http://localhost:50021/version` で VOICEVOX が応答するか |
 | `news` / `slack` がエラーで終わる | 追加機能を入れたか（`uv sync --extra news` など） |
-| 場面・感情に合わせた読み分けがされない | LLM の API key、またはローカル LLM の設定 |
-| 読み上げ範囲がおかしい（Firefox） | 読みたい部分を選択して実行するか、「URLから取得」を試す |
-| 結合や動画の生成で失敗する | ffmpeg が入っているか。`batch status` で失敗した文がないか |
 
 ## ドキュメント
 
+音声品質:
+
 | 文書 | 内容 |
 | --- | --- |
-| [インストール](docs/installation.md) | 依存、各音声エンジン・LLM の準備 |
+| [NLP パイプライン](docs/nlp-pipeline.md) | 読みの優先順位、分類・話者、LLM の窓と予算 |
+| [読み補正・合成品質の改善計画](docs/improvement/speech-quality-refactoring-plan.md) | 所見、LLM 利用の削減、評価の状況 |
+| [設定リファレンス](docs/configuration.md) | `analysis`・辞書・LLM の設定、環境変数、パス |
+| [アーキテクチャ](docs/architecture.md) / [ADR 索引](docs/adr/README.md) | 発話計画の共有と依存方向 |
+
+接続・運用:
+
+| 文書 | 内容 |
+| --- | --- |
+| [インストール](docs/installation.md) | 各合成エンジン・LLM の準備 |
 | [CLI リファレンス](docs/cli-reference.md) | コマンドとオプション（正は `yomiage --help`） |
-| [設定リファレンス](docs/configuration.md) | 設定項目、環境変数、パス |
-| [API key 保管方針](docs/credential-storage.md) | secret の保管と対話設定 |
-| [Firefox 拡張](docs/firefox-extension.md) | 導入、権限、本文抽出、操作 |
-| [Batch パイプライン](docs/batch-pipeline.md) | plan/run、partial、成果物、動画 |
 | [TTS Provider](docs/tts-providers.md) | VoiSona / VOICEVOX / VOICEPEAK |
-| [NLP パイプライン](docs/nlp-pipeline.md) | 分類・話者・シーン分析 |
-| [REST API](docs/api-reference.md) | endpoint、認証、制限 |
-| [Python SDK](docs/sdk-reference.md) | `TTSBridge`、`TextAnalyzer`、`Pipeline` |
+| [Batch パイプライン](docs/batch-pipeline.md) | plan/run、partial、成果物、動画 |
+| [Firefox 拡張](docs/firefox-extension.md) | 導入、本文抽出、操作 |
+| [REST API](docs/api-reference.md) / [Python SDK](docs/sdk-reference.md) | プログラムから使う |
+| [API key 保管方針](docs/credential-storage.md) | secret の保管と対話設定 |
 | [virtiofs](docs/virtiofs-setup.md) | VoiSona VM へのファイル出力 |
-| [配置依存の変更](docs/path-independence.md) | 共有領域・ランタイムデータの配置と旧環境の移行 |
-| [移行手順](docs/migration.md) | 旧形式の成果物のバックアップ・取り込み・切り戻し |
+| [配置依存の変更](docs/path-independence.md) / [移行手順](docs/migration.md) | 旧環境・旧成果物の移行 |
+| [改善ロードマップ](docs/improvement/README.md) | 残課題と Definition of Done |
 
 ## 開発者向け
 
@@ -203,9 +225,6 @@ uv run python -m ruff check src/ tests/
 
 - 実サービスを使う E2E テスト（marker `e2e`）は、サービスがなければ skip されます。
 - 課金が発生する LLM テストは `RUN_PAID_LLM_TESTS=1` を指定したときだけ実行されます。
-- 設計については [アーキテクチャ](docs/architecture.md) と [ADR 索引](docs/adr/README.md) を参照してください。
-- 作業計画については [改善ロードマップ](docs/improvement/README.md) と
-  [読み補正・合成品質の改善計画](docs/improvement/speech-quality-refactoring-plan.md) を参照してください。
 
 HEMS/MQTT 連携や常駐クラウドサービスは提供していません。
 
