@@ -9,6 +9,7 @@ ADR は公開契約を変更する前の設計根拠として参照します。�
 | [ADR-0001: modular monolith と layered dependencies](ADR-0001-modular-monolith-layered-dependencies.md) | interfaces → application → core/ports → adapters の依存方向、composition root | ARC-001、CLN-001/002、SYN-001〜004 |
 | [ADR-0002: UtterancePlan と identity](ADR-0002-utterance-plan-and-identities.md) | Provider 非依存 plan、work/plan/run/job の分離、旧 manifest read-only 互換 | DOM-001〜003、RUN-001/002、SYN-004 |
 | [ADR-0003: SQLite JobRepository](ADR-0003-sqlite-job-repository.md) | 単一ホストの状態永続化、compare-and-set、artifact は DB 外 | JOB-001/002、API-001/002、OBS-001 |
+| [ADR-0004: 読み補正・演出・LLM 接続の境界](ADR-0004-pronunciation-expression-llm-boundaries.md)（Proposed） | Pronunciation / Expression / LLM Mount の分離、検出→提案→確認→辞書昇格、設定分割、CLI 経由の LLM provider | BND-001〜011（001 のみ実装中） |
 
 ## 現行ドキュメントとの対応
 
