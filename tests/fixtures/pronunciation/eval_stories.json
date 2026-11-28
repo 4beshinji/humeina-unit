@@ -1,0 +1,295 @@
+{
+  "schema_version": 1,
+  "description": "読み補正の provider 比較用の自作の文章（BND-010）。readings は正解（複数可）、engine は LLM なしでエンジンが読んだ読み（2026-11-29、VOICEVOX ENGINE 0.25.2 CPU、speaker 1 で scripts/measure_engine_readings.py により測定）。",
+  "documents": [
+    {
+      "id": "daily",
+      "text": "今日は朝から雨だった。博士は研究所の玄関で傘を畳み、助手に「夕方まで降るらしい」と言った。午後、二人は市場へ行き、新鮮な魚を買った。帰り道、博士は大事な書類を忘れたことに気づき、何時になったら晴れるのかとつぶやいた。",
+      "gold": [
+        {
+          "surface": "今日",
+          "occurrence": 1,
+          "readings": [
+            "きょう"
+          ],
+          "engine": "キョオ"
+        },
+        {
+          "surface": "博士",
+          "occurrence": 1,
+          "readings": [
+            "はかせ"
+          ],
+          "engine": "ハカセ"
+        },
+        {
+          "surface": "市場",
+          "occurrence": 1,
+          "readings": [
+            "いちば"
+          ],
+          "engine": "シジョオ"
+        },
+        {
+          "surface": "博士",
+          "occurrence": 2,
+          "readings": [
+            "はかせ"
+          ],
+          "engine": "ハカセ"
+        },
+        {
+          "surface": "大事",
+          "occurrence": 1,
+          "readings": [
+            "だいじ"
+          ],
+          "engine": "ダイジ"
+        },
+        {
+          "surface": "何時",
+          "occurrence": 1,
+          "readings": [
+            "いつ"
+          ],
+          "engine": "ナンジ"
+        }
+      ]
+    },
+    {
+      "id": "period",
+      "text": "江戸の町家に、腕のいい大工が住んでいた。大家の娘は気質の優しい人で、毎朝、上手に花を活けた。ある年の四月一日、大工は故郷へ帰ると言い出した。娘は一言も返せず、ただ白髪の混じった父の背中を見ていた。",
+      "gold": [
+        {
+          "surface": "町家",
+          "occurrence": 1,
+          "readings": [
+            "まちや"
+          ],
+          "engine": "マチヤ"
+        },
+        {
+          "surface": "大家",
+          "occurrence": 1,
+          "readings": [
+            "おおや"
+          ],
+          "engine": "オオヤ"
+        },
+        {
+          "surface": "気質",
+          "occurrence": 1,
+          "readings": [
+            "きだて"
+          ],
+          "engine": "キシツ"
+        },
+        {
+          "surface": "上手",
+          "occurrence": 1,
+          "readings": [
+            "じょうず"
+          ],
+          "engine": "ジョオズ"
+        },
+        {
+          "surface": "一日",
+          "occurrence": 1,
+          "readings": [
+            "ついたち"
+          ],
+          "engine": "ツイタチ"
+        },
+        {
+          "surface": "故郷",
+          "occurrence": 1,
+          "readings": [
+            "こきょう",
+            "ふるさと"
+          ],
+          "engine": "コキョオ"
+        },
+        {
+          "surface": "一言",
+          "occurrence": 1,
+          "readings": [
+            "ひとこと"
+          ],
+          "engine": "ヒトコト"
+        },
+        {
+          "surface": "白髪",
+          "occurrence": 1,
+          "readings": [
+            "しらが"
+          ],
+          "engine": "ハクハツ"
+        }
+      ]
+    },
+    {
+      "id": "news",
+      "text": "OpenAIとGoogleの発表を受けて、記者会見は一時、騒然となった。担当者は「一定の成果は出た」と述べたが、市場の反応は冷ややかだった。会見の最中、記者の一人が根本的な問題を指摘した。",
+      "gold": [
+        {
+          "surface": "OpenAI",
+          "occurrence": 1,
+          "readings": [
+            "おーぷんえーあい",
+            "おーぷんえいあい"
+          ],
+          "engine": "オオプンエエアイ"
+        },
+        {
+          "surface": "Google",
+          "occurrence": 1,
+          "readings": [
+            "ぐーぐる"
+          ],
+          "engine": "グウグル"
+        },
+        {
+          "surface": "一時",
+          "occurrence": 1,
+          "readings": [
+            "いちじ"
+          ],
+          "engine": "イチジ"
+        },
+        {
+          "surface": "一定",
+          "occurrence": 1,
+          "readings": [
+            "いってい"
+          ],
+          "engine": "イッテエ"
+        },
+        {
+          "surface": "市場",
+          "occurrence": 1,
+          "readings": [
+            "しじょう"
+          ],
+          "engine": "シジョオ"
+        },
+        {
+          "surface": "最中",
+          "occurrence": 1,
+          "readings": [
+            "さいちゅう"
+          ],
+          "engine": "サイチュウ"
+        },
+        {
+          "surface": "根本",
+          "occurrence": 1,
+          "readings": [
+            "こんぽん"
+          ],
+          "engine": "コンポン"
+        }
+      ]
+    },
+    {
+      "id": "rare",
+      "text": "彼は小さく呟き、静かに頷いた。窓の外では、銀杏の葉が黄色く色づいている。机の上の翡翠の置物を撫でながら、彼は昨日の出来事を思い返した。",
+      "gold": [
+        {
+          "surface": "呟",
+          "occurrence": 1,
+          "readings": [
+            "つぶや"
+          ],
+          "engine": "ツブヤ"
+        },
+        {
+          "surface": "頷",
+          "occurrence": 1,
+          "readings": [
+            "うなず"
+          ],
+          "engine": "ウナズ"
+        },
+        {
+          "surface": "銀杏",
+          "occurrence": 1,
+          "readings": [
+            "いちょう"
+          ],
+          "engine": "イチョオ"
+        },
+        {
+          "surface": "翡翠",
+          "occurrence": 1,
+          "readings": [
+            "ひすい"
+          ],
+          "engine": "カワセミ"
+        },
+        {
+          "surface": "撫",
+          "occurrence": 1,
+          "readings": [
+            "な"
+          ],
+          "engine": "ナ"
+        },
+        {
+          "surface": "昨日",
+          "occurrence": 1,
+          "readings": [
+            "きのう"
+          ],
+          "engine": "キノオ"
+        }
+      ]
+    },
+    {
+      "id": "numbers",
+      "text": "会議は十分、遅れて始まった。議長は一分の隙もない説明を続け、何分たったのかも分からないほどだった。一月の間に三度目の延期で、出席した大人も子どもも疲れていた。",
+      "gold": [
+        {
+          "surface": "十分",
+          "occurrence": 1,
+          "readings": [
+            "じっぷん",
+            "じゅっぷん"
+          ],
+          "engine": "ジュウブン"
+        },
+        {
+          "surface": "一分",
+          "occurrence": 1,
+          "readings": [
+            "いちぶ"
+          ],
+          "engine": "イップン"
+        },
+        {
+          "surface": "何分",
+          "occurrence": 1,
+          "readings": [
+            "なんぷん"
+          ],
+          "engine": "ナンプン"
+        },
+        {
+          "surface": "一月",
+          "occurrence": 1,
+          "readings": [
+            "ひとつき"
+          ],
+          "engine": "イチガツ"
+        },
+        {
+          "surface": "大人",
+          "occurrence": 1,
+          "readings": [
+            "おとな"
+          ],
+          "engine": "オトナ"
+        }
+      ]
+    }
+  ]
+}

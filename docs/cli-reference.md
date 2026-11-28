@@ -96,6 +96,21 @@ id の重複や未確認ファイルへの追記は、既存辞書を変更せ�
 `show` は共通・作品辞書の内容と回答ストアの件数を、`diff` は承認済み回答のうち辞書に無いもの（`+`）・
 読みが食い違うもの（`~`）を表示します。どちらも `--work-id` / `--source` を受け取ります。
 
+### `yomiage dict eval`
+
+正解読み付き fixture で、provider ごとの読み提案の成績を出します。回答ストアは使いません。
+
+```bash
+yomiage dict eval --fixture tests/fixtures/pronunciation/eval_stories.json \
+  --llm-provider opencode_go=glm-5.3-flash --llm-provider claude_cli --json summary.json
+```
+
+`--llm-provider` は `NAME` または `NAME=MODEL` を複数指定でき、各 provider は無効化されていても
+この実行の間だけ有効にし、fallback しません。出力は検出 recall・問い合わせ数・基準（LLM なし）の正答数・
+適用後の正答数・直した数・壊した数・保留率・物理要求数・1 要求の所要時間の中央値と、複数指定時の一致率です。
+`--assume-probe` は難読漢字も問い合わせます。`--json` は箇所ごとの結果（表層と読みだけ）も書き出します。
+実 LLM を使うので、費用・定額枠を消費します。
+
 ## Batch
 
 Batch は `work_id` とは別に immutable な `plan_id` と実行ごとの `run_id` を記録します。新規

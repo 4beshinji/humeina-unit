@@ -165,6 +165,7 @@ dict_review = _dict.dict_review
 dict_promote = _dict.dict_promote
 dict_show = _dict.dict_show
 dict_diff = _dict.dict_diff
+dict_eval = _dict.dict_eval
 
 serve = _server.serve
 configure = _configure.configure
@@ -202,6 +203,7 @@ __all__ = [
     "configure",
     "dict_app",
     "dict_diff",
+    "dict_eval",
     "dict_promote",
     "dict_review",
     "dict_scan",

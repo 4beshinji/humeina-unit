@@ -67,6 +67,7 @@ DOCUMENTED_COMMANDS = (
     ("dict", "promote"),
     ("dict", "show"),
     ("dict", "diff"),
+    ("dict", "eval"),
     ("news",),
     ("slack",),
     ("serve",),

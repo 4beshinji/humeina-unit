@@ -26,6 +26,7 @@ COMMAND_HELP_CASES = (
     ("dict", "promote"),
     ("dict", "show"),
     ("dict", "diff"),
+    ("dict", "eval"),
     ("news",),
     ("slack",),
     ("batch",),

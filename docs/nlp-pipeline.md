@@ -72,6 +72,8 @@ flowchart TD
 `pronunciation.max_targets` を超えたら explicit > engine_mismatch > homograph > numeric_unit >
 rare_kanji > latin の順に残し、切った件数を `READING_TARGETS_TRUNCATED` として残す。
 
+provider ごとの成績は `yomiage dict eval` で測る（[計画 §11](improvement/pronunciation-boundary-plan.md#11-品質コストの検証)）。
+
 同梱資源は `scripts/build_reading_resources.py` が生成する（入力は `data/external/`、コミットしない）。
 
 - `joyo_kanji.txt`: 常用漢字表（平成22年内閣告示第2号）の 2,136 字。告示の PDF と照合済み。

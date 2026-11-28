@@ -3,7 +3,7 @@
 - **状態**: Proposed（2026-11-29 初版、同日レビューを反映して改訂）
 - **関連 ADR**: [ADR-0004](../adr/ADR-0004-pronunciation-expression-llm-boundaries.md)
 - **前提文書**: [speech-quality-refactoring-plan.md](speech-quality-refactoring-plan.md)（SQ-001〜007 の契約を引き継ぐ）
-- **進捗**: BND-001・BND-003・BND-002・BND-005・BND-004・BND-009 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
+- **進捗**: BND-001・BND-003・BND-002・BND-005・BND-004・BND-009・BND-010 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
 
 ## 0. 目的と設計原則
 
@@ -742,6 +742,15 @@ expression:
   fallback 順、`--accept-agreed` の推奨値を決める。数値は本書 §11 に要約だけを書く。
 - 受入: モック provider で eval の集計（直した数・壊した数・保留率）が固定値になる。
 - 失敗系: 正解と表層が一致しない fixture 行を拒否する。
+- 実装上の決定（後続タスクが前提にするもの）:
+  - 集計は `application/reading_eval.py`、CLI は `yomiage dict eval`。基準は「LLM なしの解決結果
+    （辞書・規則）、無ければ fixture の `engine`」、適用後は「provider の回答を適用した読み、無ければ
+    `engine`」。
+  - fixture の `engine` は `scripts/measure_engine_readings.py` が VOICEVOX の `/accent_phrases` で測る
+    （文全体の mora 列から前後を除く。取れなければ前方差分）。BND-006 の probe の整合方法の下敷き。
+  - 読みの比較は暫定の `phonetic_key`（カタカナ→ひらがな、オ段・ウ段の後の「う/お」、エ段の後の
+    「い/え」を長音とみなす）。BND-006 で正規化規則を確定する。
+  - 「十分」の候補に「じゅっぷん」を足した（資源を再生成）。
 
 ### BND-006: VOICEVOX probe / 照合 / 辞書同期
 - 先行確認（§6）。結果を §6 に追記してから実装する。
@@ -796,11 +805,44 @@ provider ごとに次を出す。生データは docs にコミットせず、�
   明示したときだけ行う。
 - probe の cache hit 率と追加リクエスト数を metrics に出す。
 
+### 11.1 BND-010 の実測（2026-11-29）
+
+条件: `tests/fixtures/pronunciation/eval_stories.json`（自作の 5 文書・32 箇所。基準の誤読 8 箇所は
+VOICEVOX ENGINE 0.25.2 の実測）、probe なし（難読漢字 3 箇所は問い合わせない）、各 provider 2 回
+（1 回 5 要求）。生データは `data/external/analysis/eval-20261129/`（コミットしない）。
+再現: `yomiage dict eval --fixture tests/fixtures/pronunciation/eval_stories.json --llm-provider …`。
+
+| provider | 直した / 壊した（1 回目, 2 回目） | 保留率 | 1 要求の中央値 |
+|---|---|---|---|
+| `codex_cli`（既定モデル、reasoning low） | 6/0, 6/0 | 0% | 約 6.6 秒 |
+| `claude_cli`（haiku） | 6/0, 6/1 | 0% | 約 5 秒 |
+| `opencode_go` glm-5.3-flash | 3/1, 3/1 | 0% | 約 3 秒 |
+| `opencode_go` qwen3.8-flash（現行既定） | 2/0, 4/0 | 41%（数字の文書の窓が 2 回とも失敗） | 9〜19 秒 |
+| `opencode_go` deepseek-v4-flash / kimi-k2.6 | 全要求が HTTP 400（invalid_request）。原因未調査 | — | — |
+
+- Claude と Codex が同じ読みを返した 26 箇所のうち正解は 24。外れた 2 箇所（何時→なんじ、
+  気質→きしつ）はどちらも文脈上ありうる読みで、正解の付け方が厳しい可能性がある。Claude が 2 回目に
+  壊した 1 箇所（一時→いっとき）も同様。fixture の正解は結果を見て変えていない。
+- 標本が小さい（直せる箇所 8）。順位の目安であって、確率の推定には使えない。
+
+決定（BND-011 の入力）:
+
+- 読み提案の推奨経路は、定額 CLI を有効にした利用者には `codex_cli` → `claude_cli` の順
+  （どちらも壊した数が最小で直した数が最大）。CLI provider は既定で無効なので、配布設定の
+  `romanization` route は変えない。
+- OpenCode Go の中では glm-5.3-flash が速く保留も無いが、2 回とも 1 箇所壊した。qwen3.8-flash は
+  壊さないが窓の失敗と遅さが大きい。OpenCode Go の既定モデルの変更は、窓の失敗の原因を調べて
+  から決める。
+- `--accept-agreed` の推奨値は 2（Claude と Codex の両方が同じ読み）。この条件での不一致は
+  上の 2 箇所だけだった。
+
 ## 12. 保留事項
 
 - 同形異音語リストの初期内容と保守方法（作品ジャンルで偏る）。
 - `rare_kanji` の人名・地名の扱い（probe 前提にしたので費用は抑えられるが、review の件数は増える）。
 - VoiSona のユーザー辞書 API の有無（BND-007 の先行確認に依存）。
-- BND-011 の「壊した数の上限」の具体値（BND-010 の最初の実測を見て決める）。
+- BND-011 の「壊した数の上限」の具体値。BND-010 の実測では最良の経路で 0〜1/32。fixture を
+  増やしてから決める。
+- OpenCode Go の deepseek-v4-flash / kimi-k2.6 が HTTP 400 になる原因と、qwen3.8-flash の窓の失敗。
 - ルビの伝播を自動適用に格上げするか（その場合は `ReadingSpan.origin` に新しい値が要る）。
 - OpenCode の CLI（`opencode run`）経由の接続。現状は HTTP API で足りるため対象外とする。

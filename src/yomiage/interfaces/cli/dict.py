@@ -19,7 +19,9 @@ from ...core.identity import fingerprint, pronunciation_work_key
 from ...ports.pronunciation import PronunciationContext, StoredAnswer
 from . import common
 
-dict_app = typer.Typer(help="読み辞書と LLM 読み回答の確認・昇格（scan / review / promote）")
+dict_app = typer.Typer(
+    help="読み辞書と LLM 読み回答の確認・昇格（scan / review / promote / eval）"
+)
 
 WORK_ID_HELP = "作品キー（未指定なら --source から作る）"
 SOURCE_HELP = "作品の URL またはファイル（作品キーの計算に使う）"
@@ -330,6 +332,119 @@ def dict_diff(
         typer.echo("no differences")
 
 
+def _provider_config(config: dict, spec: str) -> tuple[str, dict]:
+    """``NAME`` または ``NAME=MODEL`` から、その provider だけを使う設定の写しを作る。"""
+
+    import copy
+
+    name, _, model = spec.partition("=")
+    config = copy.deepcopy(config)
+    llm = config.setdefault("llm", {})
+    providers = llm.get("providers") or {}
+    if name not in providers:
+        raise typer.BadParameter(f"unknown LLM provider: {name}")
+    providers[name] = {**providers[name], "enabled": True, **({"model": model} if model else {})}
+    llm["enabled"] = True
+    # 比較の結果をその provider に帰属させるため fallback しない。
+    llm["fallback"] = {**(llm.get("fallback") or {}), "order": [name]}
+    return name, config
+
+
+@dict_app.command("eval")
+def dict_eval(
+    fixture: Path = typer.Option(..., "--fixture", help="正解読み付き fixture（JSON）"),
+    llm_provider: list[str] = typer.Option(
+        [], "--llm-provider", help="比較する provider（NAME または NAME=MODEL、複数可）"
+    ),
+    assume_probe: bool = typer.Option(
+        False, "--assume-probe", help="probe がある実行として難読漢字も問い合わせる"
+    ),
+    json_output: Path | None = typer.Option(None, "--json", help="集計を JSON で書き出す"),
+    verbose: bool = typer.Option(False, "--verbose", "-v"),
+) -> None:
+    """正解読み付き fixture で provider ごとの「直した数・壊した数・保留率」を出す（§11）。"""
+
+    import json
+
+    from ...application.reading_eval import agreement, evaluate, load_eval_fixture
+    from ...llm.factory import create_llm_service
+    from ...nlp.pipeline import NLPAnalyzer
+
+    if not llm_provider:
+        raise typer.BadParameter("--llm-provider を 1 つ以上指定してください")
+    common.setup_logging(verbose)
+    try:
+        documents = load_eval_fixture(json.loads(fixture.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        typer.echo(f"invalid fixture: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    config = common.load_config()
+    base = _speech(config)
+    speech = base.model_copy(
+        update={
+            "pronunciation": base.pronunciation.model_copy(update={"llm": "propose"}),
+            "expression": base.expression.model_copy(update={"policy": "off"}),
+        }
+    )
+    rules_only = speech.model_copy(
+        update={"pronunciation": speech.pronunciation.model_copy(update={"llm": "off"})}
+    )
+
+    async def _run() -> list:
+        reports = []
+        baseline = NLPAnalyzer(speech_settings=rules_only).pronunciation
+        for spec in llm_provider:
+            name, provider_config = _provider_config(config, spec)
+            mount = create_llm_service(provider_config, route_overrides={"romanization": name})
+            try:
+                service = NLPAnalyzer(llm=mount, speech_settings=speech).pronunciation
+                service.probe_available = assume_probe
+                reports.append(
+                    await evaluate(spec, documents, baseline_service=baseline, service=service)
+                )
+            finally:
+                await mount.close()
+        return reports
+
+    reports = asyncio.run(_run())
+    summaries = [report.summary() for report in reports]
+    columns = (
+        "provider", "items", "recall", "asked", "baseline_correct", "final_correct",
+        "fixed", "broken", "deferred_rate", "requests", "median_seconds",
+    )
+    typer.echo("\t".join(columns))
+    for summary in summaries:
+        typer.echo("\t".join(str(summary[column]) for column in columns))
+    shared = agreement(reports) if len(reports) > 1 else None
+    if shared:
+        typer.echo(
+            f"agreement: {shared['agreed']}/{shared['compared']} "
+            f"(rate={shared['agreement_rate']}, accuracy={shared['agreed_accuracy']})"
+        )
+    if json_output is not None:
+        payload = {
+            "providers": summaries,
+            "agreement": shared,
+            # 箇所ごとの結果。fixture の自作文の表層だけで、本文は含めない。
+            "items": {
+                report.name: [
+                    {
+                        "document": r.item.document_id,
+                        "surface": r.item.surface,
+                        "occurrence": r.item.occurrence,
+                        "baseline": r.baseline,
+                        "final": r.final,
+                        "status": r.status,
+                        "correct": r.item.correct(r.final),
+                    }
+                    for r in report.items
+                ]
+                for report in reports
+            },
+        }
+        json_output.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def register(app: typer.Typer) -> None:
     """root app に dict サブアプリを登録する。"""
 
@@ -339,6 +454,7 @@ def register(app: typer.Typer) -> None:
 __all__ = [
     "dict_app",
     "dict_diff",
+    "dict_eval",
     "dict_promote",
     "dict_review",
     "dict_scan",

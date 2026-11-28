@@ -975,9 +975,11 @@ entries:
   candidates:
   - じゅうぶん
   - じっぷん
+  - じゅっぷん
   corpus_counts:
     じゅうぶん: 894
     じっぷん: 0
+    じゅっぷん: 0
 - surface: 五分
   kind: numeric_unit
   candidates:
