@@ -19,7 +19,7 @@ from ..config import get_tts_config
 from ..core.identity import new_job_id, new_run_id
 from ..core.models import Utterance, VoiceIntent
 from ..llm import LLMBackend
-from ..llm.factory import create_llm_service, normalize_llm_config
+from ..llm.factory import create_llm_service
 from ..ports.artifacts import ArtifactRef, ArtifactStore, ArtifactValidationError
 from ..ports.sources import URLPolicy
 from ..reader.character_db import CharacterDB
@@ -27,7 +27,7 @@ from ..reader.param_mapper import ParamMapper
 from ..runtime_paths import data_dir as default_data_dir
 from ..runtime_paths import output_dir as default_output_dir
 from ..runtime_paths import profile_dir as configured_profile_dir
-from ..settings import AnalysisSettings
+from ..settings import AnalysisSettings, SpeechSettings
 from .analyzer import BatchAnalyzer
 from .concatenator import Concatenator
 from .manifest import BatchManifest, SentenceEntry
@@ -78,17 +78,16 @@ class BatchEngine:
         self.url_policy = url_policy
 
         batch_cfg = config.get("batch", {})
-        self.analysis_settings = AnalysisSettings.from_config(config)
+        self.speech_settings = SpeechSettings.from_config(config)
+        #: 非推奨の互換 view（BND-008 で削除）。
+        self.analysis_settings = AnalysisSettings.from_speech(self.speech_settings)
+        # 読み補正・演出のどちらかが LLM を要求するときだけ装備する（ADR-0004 §7.1）。
         self.llm = (
-            None
-            if self.analysis_settings.llm_policy == "off"
-            else (llm or create_llm_service(config, metrics=metrics))
+            (llm or create_llm_service(config, metrics=metrics))
+            if self.speech_settings.needs_llm
+            else None
         )
         self._owns_llm = llm is None
-        llm_cfg = normalize_llm_config(config)
-        providers = llm_cfg.get("providers", {})
-        local = providers.get("local", {}) if isinstance(providers, Mapping) else {}
-        limits = llm_cfg.get("limits", {})
 
         scene_params = config.get("scene_params")
         self.param_mapper = (
@@ -102,8 +101,6 @@ class BatchEngine:
         self.vm_mount = batch_cfg.get("voisona_vm_mount", "Z:")
         self.analysis_window_chars = batch_cfg.get("analysis_window_chars", 3000)
         self.analysis_window_sentences = batch_cfg.get("analysis_window_sentences", 25)
-        self.llm_context_tokens = int(local.get("context_tokens", 32768))
-        self.llm_context_safety_ratio = float(limits.get("context_safety_ratio", 0.8))
         self.analysis_strategy = str(batch_cfg.get("analysis_strategy", "single_pass"))
 
         # Load VoiceProfile if available
@@ -392,11 +389,9 @@ class BatchEngine:
         """Phase A: 全文分析してマニフェスト生成."""
         analyzer = BatchAnalyzer(
             llm=self.llm,
-            analysis_settings=self.analysis_settings,
+            speech_settings=self.speech_settings,
             analysis_window_chars=self.analysis_window_chars,
             analysis_window_sentences=self.analysis_window_sentences,
-            context_tokens=self.llm_context_tokens,
-            context_safety_ratio=self.llm_context_safety_ratio,
             analysis_strategy=self.analysis_strategy,
             voice_profile=self.voice_profile,
             url_policy=self.url_policy,

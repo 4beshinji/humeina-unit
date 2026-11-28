@@ -68,10 +68,11 @@ class Pipeline:
 
         # LLM-based scene analyzer (optional)
         llm_cfg = config.analyzer.llm
+        speech = config.analyzer.speech_settings()
         try:
             llm = (
                 None
-                if config.analyzer.analysis.llm_policy == "off"
+                if not speech.needs_llm
                 else create_llm_backend(
                     llm_cfg.backend,
                     url=llm_cfg.url,
@@ -87,7 +88,7 @@ class Pipeline:
         self._analyzer = NLPAnalyzer(
             llm=llm,
             max_chunk_chars=config.analyzer.max_chunk_chars,
-            analysis_settings=config.analyzer.analysis,
+            speech_settings=speech,
         )
 
         # Parameter mapper

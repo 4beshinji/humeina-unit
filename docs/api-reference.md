@@ -303,19 +303,21 @@ SDK の型、`TTSBridge`、`TextAnalyzer`、`Pipeline` の使用例は [Python S
 
 `Pipeline.process()` / `stream()`は発話ごとに結果を返す。複数話者を含む本文を、最長セグメントの
 設定で一括合成する処理は廃止した。`PipelineChunk.text`は表示用本文で、合成時だけ読み指定を適用する。
-構築時の`AnalyzerConfig.analysis`でLLMを無効化できる。
+構築時の`AnalyzerConfig.speech`（`SpeechSettings`）でLLMを無効化できる。旧`AnalyzerConfig.analysis`
+（`AnalysisSettings`）は非推奨だが 1 リリースの間受け付け、`speech`が無いときに同じ表で変換する。
 
 ```python
 from yomiage.api.config import AnalyzerConfig, PipelineConfig, TTSEngineConfig
 from yomiage.api.pipeline import Pipeline
 from yomiage.nlp.text_processor import extract_html_document
-from yomiage.settings import AnalysisSettings
+from yomiage.settings import SpeechSettings
 
 config = PipelineConfig(
     tts=TTSEngineConfig(engine="voicevox", url="http://localhost:50021"),
-    analyzer=AnalyzerConfig(analysis=AnalysisSettings(
-        content_kind="plain", llm_policy="off",
-    )),
+    analyzer=AnalyzerConfig(speech=SpeechSettings.model_validate({
+        "pronunciation": {"llm": "off"},
+        "expression": {"content_kind": "plain", "policy": "off"},
+    })),
 )
 document = extract_html_document("<ruby>小鳥遊<rt>たかなし</rt></ruby>さん")
 async with Pipeline(config) as pipeline:
@@ -327,5 +329,6 @@ async with Pipeline(config) as pipeline:
 `TextAnalyzer.plan()`・`UtterancePlanner.from_text()`も同じ文書を受け取る。
 低水準の`TTSBridge.synthesize()`とREST即時合成は、呼び出し元が準備した合成用本文を受け取る契約を維持する。
 
-`analysis.llm_policy: off`のREST読み上げはLLMを構築せず、readinessのLLM項目は
-`healthy: true` / `status: disabled`になる。ニュースの要約・翻訳には別途LLM設定が必要。
+`pronunciation.llm: off`かつ`expression.policy: off`のREST読み上げはLLMを構築せず、readinessの
+LLM項目は`healthy: true` / `status: disabled`になる。`details.consumers`はLLMを要求する消費者
+（`pronunciation` / `expression`）を真偽値で示す。ニュースの要約・翻訳には別途LLM設定が必要。

@@ -15,7 +15,7 @@ from ..application.voice_parameters import VoiceOverrides, VoiceResolutionContex
 from ..bootstrap import create_synthesis_service
 from ..core.models import VoiceIntent
 from ..nlp.text_processor import TextProcessor
-from ..settings import AnalysisSettings
+from ..settings import AnalysisSettings, SpeechSettings
 from ..tts.base import TTSProvider
 from .cache import SynthCache
 from .models import ScriptLine, SpeakerMapping, SynthResult
@@ -33,11 +33,17 @@ class StudioSynthesizer:
         synthesis_service: SynthesisService | None = None,
         cache: object | None = None,
         analysis_settings: AnalysisSettings | None = None,
+        speech_settings: SpeechSettings | None = None,
     ):
-        settings = analysis_settings or AnalysisSettings(llm_policy="off", content_kind="script")
-        self._dictionary = PronunciationDictionary(
-            settings.common_dictionary, settings.work_dictionary
-        )
+        if speech_settings is None:
+            speech_settings = (
+                SpeechSettings.from_analysis(analysis_settings)
+                if analysis_settings is not None
+                else SpeechSettings()
+            )
+        # Studio は台本の読みだけを使い、LLM 分析は行わない。
+        dictionaries = speech_settings.pronunciation.dictionaries
+        self._dictionary = PronunciationDictionary(dictionaries.common, dictionaries.work)
         self._processor = TextProcessor()
         self.providers = providers or {}
         self.default_provider = default_provider

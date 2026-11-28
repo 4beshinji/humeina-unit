@@ -30,11 +30,13 @@ class TextAnalyzer:
         llm: LLMBackend | None = None,
         max_chunk_chars: int = 200,
         analysis_settings=None,
+        speech_settings=None,
     ):
         self._analyzer = NLPAnalyzer(
             llm=llm,
             max_chunk_chars=max_chunk_chars,
             analysis_settings=analysis_settings,
+            speech_settings=speech_settings,
         )
 
     @property
@@ -56,9 +58,10 @@ class TextAnalyzer:
     @classmethod
     def from_config(cls, config: AnalyzerConfig) -> TextAnalyzer:
         """AnalyzerConfigから作成."""
+        speech = config.speech_settings()
         llm = (
             None
-            if config.analysis.llm_policy == "off"
+            if not speech.needs_llm
             else create_llm_backend(
                 config.llm.backend,
                 url=config.llm.url,
@@ -68,7 +71,7 @@ class TextAnalyzer:
             )
         )
         return cls(
-            llm=llm, max_chunk_chars=config.max_chunk_chars, analysis_settings=config.analysis
+            llm=llm, max_chunk_chars=config.max_chunk_chars, speech_settings=speech
         )
 
     @classmethod

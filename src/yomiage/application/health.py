@@ -31,6 +31,7 @@ _SAFE_STATUSES = frozenset(
         "unavailable",
         "degraded",
         "not_configured",
+        "disabled",
         "invalid_result",
         "check_failed",
         "unwritable",
@@ -396,22 +397,26 @@ class HealthChecker:
         return None
 
     async def _llm_check(self) -> HealthCheck:
-        from ..settings import AnalysisSettings
+        """「未装備（要求する消費者なし）」と「装備済み・利用不能」を区別する。"""
 
-        if AnalysisSettings.from_config(self.config).llm_policy == "off":
-            return HealthCheck(True, "disabled")
+        from ..settings import SpeechSettings
+
+        speech = SpeechSettings.from_config(self.config)
+        consumers = {name: name in speech.llm_consumers for name in ("pronunciation", "expression")}
+        details = {"consumers": consumers}
+        if not speech.needs_llm:
+            return HealthCheck(True, "disabled", details)
         candidate = self._llm_candidate()
         if candidate is None:
-            return HealthCheck(False, "not_configured")
+            return HealthCheck(False, "not_configured", details)
         try:
             method = getattr(candidate, "is_available", None)
             if not callable(method):
                 method = getattr(candidate, "health", None)
-            if not callable(method):
-                return _coerce_check(candidate)
-            return _coerce_check(await _call(method))
+            check = _coerce_check(candidate if not callable(method) else await _call(method))
         except Exception:
-            return _failure()
+            check = _failure()
+        return HealthCheck(check.healthy, check.status, {**check.details, **details})
 
     async def _ffmpeg_check(self) -> HealthCheck:
         candidate = self.ffmpeg

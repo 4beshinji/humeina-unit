@@ -232,39 +232,51 @@ legacy = settings.to_legacy_dict()  # 旧 Provider/CLI adapter 用
 公開 SDK の `PipelineConfig.from_yaml()` は互換用の軽量 DTO です。新規 application 境界では
 型付き `Settings` を渡してください。Provider secret を `print(settings)` やログに出さないでください。
 
-### `analysis`
+### `pronunciation` と `expression`
 
-CLI・RESTのReader/Batchと、`PipelineConfig.from_dict()`は同じ分析設定を読む。
+読み補正（主）と演出（従）は別々の節で設定する（[ADR-0004](adr/ADR-0004-pronunciation-expression-llm-boundaries.md)）。
+CLI・RESTのReader/Batch・Studioと、`PipelineConfig.from_dict()`は同じ設定を読む。
 一般文章を外部LLMなしで読む例:
 
 ```yaml
-analysis:
+pronunciation:
+  dictionaries:
+    common: dictionaries/common.yaml
+    work: dictionaries/my-novel.yaml
+  detect: [explicit, latin]
+  llm: "off"
+expression:
   content_kind: plain
-  llm_policy: "off"
-  common_dictionary: dictionaries/common.yaml
-  work_dictionary: dictionaries/my-novel.yaml
-  suggest_readings: false
-  reading_proposals: dictionaries/proposed.yaml
+  policy: "off"
 ```
 
 相対パスはその設定ファイルの基準ディレクトリで解決する。辞書がない場合は空辞書として扱う。
-設定を省略した旧構成・配布設定は`novel/full`。小説で未解決の話者だけ分析するなら
-`novel/selective`、全対象に演出を付けるなら`novel/full`を明示する。
-`batch.analysis_strategy: single_pass/exhaustive`は人物発見のパス数で、`llm_policy`とは別。
+LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以外のときだけ構築する。
+どちらも不要なら `llm.enabled` は自動で無効になり、資格情報の検証を起動条件にしない。
+`batch.analysis_strategy: single_pass/exhaustive`は人物発見のパス数で、`expression.policy`とは別。
 `exhaustive`の追加人物発見は`full`の場合だけ有効になる。
 
 | フィールド | 既定値 | 意味 |
 |---|---|---|
-| `content_kind` | `novel` | `plain` / `novel` / `script` |
-| `llm_policy` | `full` | `off` / `selective` / `full` |
-| `common_dictionary`, `work_dictionary` | null | 確認済みYAML辞書 |
-| `suggest_readings` | false | 未指定英字語句をLLM提案の対象にする |
-| `reading_proposals` | null | 未確認提案のYAML保存先 |
-| `context_tokens` | 32768 | モデルの文脈上限に合わせる |
-| `context_safety_ratio` | 0.8 | 入力・出力合計の安全余裕 |
-| `max_output_tokens` | 4096 | route上限と比較して小さい方を採用 |
-| `max_items` | 25 | 一窓の対象数上限 |
-| `max_requests` | 100 | 一回の窓分析での論理要求上限。物理要求予算は`llm.limits` |
+| `pronunciation.dictionaries.common` / `.work` | null | 確認済みYAML辞書。作品が共通より優先 |
+| `pronunciation.detect` | `[explicit, latin]` | 問い合わせ候補の検出器。`explicit` は `TextDocument.reading_targets` |
+| `pronunciation.llm` | `off` | `off` / `propose`。`propose` で LLM が無ければ規則だけで読み、plan warning を残す |
+| `pronunciation.max_items` | 25 | 一要求の target 数上限 |
+| `pronunciation.max_requests` | 20 | 一文書の要求数上限。超過分は未解決として plan warning |
+| `expression.content_kind` | `novel` | `plain` / `novel` / `script` |
+| `expression.policy` | `full` | `off` / `selective` / `full`（旧 `llm_policy` と同じ意味） |
+| `expression.max_items` | 25 | 一窓の対象数上限 |
+| `expression.max_requests` | 100 | 一回の窓分析での論理要求上限。物理要求予算は`llm.limits` |
+
+窓の文脈長は `llm.providers.*.context_tokens`（route 上の候補 provider の最小値）と
+`llm.limits.context_safety_ratio`、出力上限は `llm.routes.*.max_output_tokens` が正になる。
+
+#### 旧 `analysis.*`
+
+旧 `analysis` 節は読み込み時に設定層ごと（配布設定・利用者設定・overrides）に変換し、変換したことを
+一度だけ warning に出す。書かれていない旧キーは旧既定値（`llm_policy: full`, `suggest_readings: false`）
+で補うので、旧設定の利用者の挙動は変わらない。同じ層に新キーもあれば新キーを優先し、無視した旧キーを
+warning に出す。変換表は[移行手順](migration.md#旧-analysis-設定の移行)を参照。
 
 辞書は大小文字を区別し、`before`・`after`を指定すると直前・直後の文字列が一致する箇所だけ適用する。
 正規表現ではなく文字列の条件である。

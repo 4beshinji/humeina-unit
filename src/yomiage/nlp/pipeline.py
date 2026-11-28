@@ -14,7 +14,6 @@ from ..adapters.persistence.pronunciation import PronunciationDictionary
 from ..adapters.pronunciation import (
     ExplicitTargetDetector,
     LatinTargetDetector,
-    LegacyProposalFile,
     LLMReadingProposer,
 )
 from ..application.expression import ExpressionService
@@ -24,7 +23,7 @@ from ..core.text import TextDocument
 from ..llm.budgeting import TokenBudget
 from ..ports.llm import StructuredLLM
 from ..ports.pronunciation import PronunciationContext, ProposalBudget
-from ..settings import AnalysisSettings
+from ..settings import AnalysisSettings, SpeechSettings
 from .classifier import SegmentType, TextClassifier
 from .scene_analyzer import AnalyzedSegment, SceneAnalyzer
 from .speaker import SpeakerExtractor
@@ -80,80 +79,77 @@ class NLPAnalyzer:
         analysis_settings: AnalysisSettings | None = None,
         pronunciation: PronunciationService | None = None,
         expression: ExpressionService | None = None,
+        speech_settings: SpeechSettings | None = None,
     ):
-        self.settings = analysis_settings or AnalysisSettings(
-            llm_policy="full" if (llm is not None or scene_analyzer is not None) else "off"
-        )
+        explicit_settings = speech_settings is not None or analysis_settings is not None
+        if speech_settings is None:
+            # 旧入口: 設定なしで LLM を渡した呼び出しは旧既定（full）として扱う。
+            analysis_settings = analysis_settings or AnalysisSettings(
+                llm_policy="full" if (llm is not None or scene_analyzer is not None) else "off"
+            )
+            speech_settings = SpeechSettings.from_analysis(analysis_settings)
+        self.speech_settings = speech_settings
+        #: 非推奨の互換 view（BND-008 で削除）。新コードは ``speech_settings`` を使う。
+        self.settings = analysis_settings or AnalysisSettings.from_speech(speech_settings)
+        pronunciation_settings = speech_settings.pronunciation
+        expression_settings = speech_settings.expression
         self._dictionary = PronunciationDictionary(
-            self.settings.common_dictionary, self.settings.work_dictionary
+            pronunciation_settings.dictionaries.common, pronunciation_settings.dictionaries.work
         )
         self._processor = text_processor or TextProcessor(math_dict_path=math_dict_path)
         self._splitter = splitter or TextSplitter(max_chars=max_chunk_chars)
-        self._classifier = classifier or TextClassifier(self.settings.content_kind)
+        self._classifier = classifier or TextClassifier(expression_settings.content_kind)
         self._speaker_extractor = speaker_extractor or SpeakerExtractor()
         self._scene_analyzer = None
-        if self.settings.llm_policy != "off":
+        if expression_settings.policy != "off":
             self._scene_analyzer = scene_analyzer
-            if scene_analyzer is not None and analysis_settings is not None:
-                scene_analyzer.budget = TokenBudget(
-                    self.settings.context_tokens,
-                    self.settings.context_safety_ratio,
-                    self.settings.max_items,
+            if self._scene_analyzer is None and llm is not None:
+                self._scene_analyzer = SceneAnalyzer(llm)
+            if self._scene_analyzer is not None and (explicit_settings or scene_analyzer is None):
+                # 窓の context は LLM provider の設定が正（ADR-0004 §7.1）。
+                self._scene_analyzer.budget = self._scene_analyzer.llm.context_budget(
+                    "scene_analysis", max_items=expression_settings.max_items
                 )
-                scene_analyzer.max_output_tokens = self.settings.max_output_tokens
-                scene_analyzer.max_requests = self.settings.max_requests
-            if scene_analyzer is None and llm is not None:
-                self._scene_analyzer = SceneAnalyzer(
-                    llm,
-                    budget=TokenBudget(
-                        self.settings.context_tokens,
-                        self.settings.context_safety_ratio,
-                        self.settings.max_items,
-                    ),
-                    max_output_tokens=self.settings.max_output_tokens,
-                    max_requests=self.settings.max_requests,
-                )
+                self._scene_analyzer.max_requests = expression_settings.max_requests
 
-        self.pronunciation = pronunciation or self._default_pronunciation(llm)
+        mount = None
+        if pronunciation_settings.llm != "off":
+            mount = llm if llm is not None else getattr(scene_analyzer, "llm", None)
+        self.pronunciation = pronunciation or self._default_pronunciation(mount)
         self.expression = expression or ExpressionService(
             classifier=self._classifier,
             speaker_extractor=self._speaker_extractor,
             analyst=self._scene_analyzer,
-            policy=self.settings.llm_policy,
+            policy=expression_settings.policy,
         )
         if expression is not None:
             self._scene_analyzer = expression.analyst
 
-    def _default_pronunciation(self, llm: LLMBackend | None) -> PronunciationService:
-        """旧 ``analysis.*`` 設定から読み補正を組む（BND-002 で ``pronunciation.*`` へ移す）。
+    def _default_pronunciation(self, mount: object | None) -> PronunciationService:
+        """``pronunciation.*`` 設定から読み補正を組む。
 
         読みの LLM 提案は SceneAnalyzer の有無に依存しない。LLM は明示の ``llm``、無ければ
-        注入された SceneAnalyzer の LLM を使い、``llm_policy: off`` なら使わない。
+        注入された SceneAnalyzer の LLM を使う。``llm: propose`` で LLM が無ければ、規則だけで
+        読みを決め、問い合わせ候補が残ったことを plan warning にする。
         """
-        settings = self.settings
-        mount = None
-        if settings.llm_policy != "off":
-            mount = llm if llm is not None else getattr(self._scene_analyzer, "llm", None)
-        detectors = [ExplicitTargetDetector()]
-        if settings.suggest_readings:
-            detectors.append(LatinTargetDetector())
+        settings = self.speech_settings.pronunciation
+        detectors = {"explicit": ExplicitTargetDetector, "latin": LatinTargetDetector}
+        proposer = LLMReadingProposer(mount) if mount is not None else None
+        budget = ProposalBudget(
+            (
+                proposer.llm.context_budget(proposer.task, max_items=settings.max_items)
+                if proposer is not None
+                else TokenBudget(max_items=settings.max_items)
+            ),
+            max_requests=settings.max_requests,
+        )
         return PronunciationService(
             processor=self._processor,
             dictionary=self._dictionary,
-            detectors=detectors,
-            proposer=LLMReadingProposer(mount) if mount is not None else None,
-            budget=ProposalBudget(
-                TokenBudget(
-                    settings.context_tokens, settings.context_safety_ratio, settings.max_items
-                ),
-                max_output_tokens=settings.max_output_tokens,
-                max_requests=settings.max_requests,
-            ),
-            recorder=(
-                LegacyProposalFile(settings.reading_proposals)
-                if settings.reading_proposals
-                else None
-            ),
+            detectors=[detectors[name]() for name in dict.fromkeys(settings.detect)],
+            proposer=proposer,
+            budget=budget,
+            proposer_expected=settings.llm != "off",
         )
 
     @property

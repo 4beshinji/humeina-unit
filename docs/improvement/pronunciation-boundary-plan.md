@@ -3,7 +3,7 @@
 - **状態**: Proposed（2026-11-29 初版、同日レビューを反映して改訂）
 - **関連 ADR**: [ADR-0004](../adr/ADR-0004-pronunciation-expression-llm-boundaries.md)
 - **前提文書**: [speech-quality-refactoring-plan.md](speech-quality-refactoring-plan.md)（SQ-001〜007 の契約を引き継ぐ）
-- **進捗**: BND-001・BND-003 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
+- **進捗**: BND-001・BND-003・BND-002 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
 
 ## 0. 目的と設計原則
 
@@ -619,6 +619,27 @@ expression:
   設定でも LLM 呼び出し集合が変更前と同じ。
 - 失敗系: `pronunciation.llm: propose` で LLM 未設定でも plan 生成が成功し warning が出る。
   新旧キーの併記で旧キーが無視され warning が出る。
+- 実装上の決定（後続タスクが前提にするもの）:
+  - 新しい型は `settings.py` の `PronunciationSettings` / `ExpressionSettings` と、その組の
+    `SpeechSettings`（`needs_llm` / `llm_consumers`、`from_config` / `from_analysis`）。消費者は
+    `SpeechSettings.from_config(config)` で読む。`AnalysisSettings` は SDK・旧 YAML の入力型と
+    読み取り専用 view（`from_speech`）だけに残した。
+  - 旧 `analysis` の変換 `migrate_analysis_layer` は `load_config` で設定層ごと（配布・`YOMIAGE_CONFIG_DIR`・
+    利用者・overrides）に merge 前に適用する。raw dict を直接渡す経路（SDK・テスト）は
+    `SpeechSettings.from_config` が同じ関数で変換する。`load_config()` の戻り値に `analysis` は残らない。
+  - §8.1 の項目のうち未実装の機能に属するもの（`max_targets`・`probe`・`apply_unconfirmed`、
+    `detect` の `homograph` / `numeric_unit` / `rare_kanji`）は、その機能のタスクで追加する。
+    `detect` の既定は実装済みの `[explicit, latin]`（`llm: off` の間は要求に影響しない）。
+  - `pronunciation.max_items`（既定 25）を足した。旧設定では読み提案も `analysis.max_items` /
+    `max_requests` を使っていたので、変換では両方の節へ写す。
+  - 配布既定 `pronunciation.llm: "off"` と旧既定（`llm_policy: full`）の差は、明示範囲
+    （`reading_targets`）を問い合わせないことだけ。配布物の入口は明示範囲を作らないので、受入の
+    「`analysis` を書いていない設定」は明示範囲なしの入力で確認した。
+  - 旧 `analysis.reading_proposals` の書き出し（`adapters/pronunciation/legacy_yaml.py`）は削除。
+    `AnswerRecorder` port は BND-005 の回答ストア用に残す。
+  - health の LLM 項目は `status: disabled` を返し（`_SAFE_STATUSES` に追加）、
+    `details.consumers` に `{pronunciation: bool, expression: bool}` を入れる（details は真偽値・数値のみ）。
+  - 旧設定ごとの要求列は変更前（8bbe121）の実装で記録し、`tests/test_speech_settings.py` に固定した。
 
 ### BND-009: Claude / Codex の CLI provider
 - 先行確認（実機、利用者の明示許可のもとで少数回）: §7.3 の表の応答形式、未ログイン・利用上限時の

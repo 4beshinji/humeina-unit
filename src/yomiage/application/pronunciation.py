@@ -31,6 +31,7 @@ from ..ports.pronunciation import (
 )
 
 READING_PROPOSAL_INCOMPLETE = "READING_PROPOSAL_INCOMPLETE"
+READING_LLM_UNAVAILABLE = "READING_LLM_UNAVAILABLE"
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,7 @@ class PronunciationService:
         proposer: ReadingProposer | None = None,
         budget: ProposalBudget | None = None,
         recorder: AnswerRecorder | None = None,
+        proposer_expected: bool = False,
     ) -> None:
         self.processor = processor
         self.dictionary = dictionary
@@ -60,6 +62,8 @@ class PronunciationService:
         self.proposer = proposer
         self.budget = budget or ProposalBudget()
         self.recorder = recorder
+        #: 設定上は提案を求めているのに proposer が無い（LLM 未装備）場合に warning を出す。
+        self.proposer_expected = proposer_expected
 
     def identity(self) -> dict:
         """plan identity に入れる、読み補正の設定と proposer の識別情報。"""
@@ -95,11 +99,25 @@ class PronunciationService:
 
         del context  # BND-005（回答ストア）・BND-006（probe）で使う
         document = self.dictionary.apply(self.processor.process_document(text))
-        if self.proposer is None:
+        if self.proposer is None and not self.proposer_expected:
             return PronunciationResult(document)
         targets = self.targets(document)
         if not targets:
             return PronunciationResult(document)
+        if self.proposer is None:
+            return PronunciationResult(
+                document,
+                (
+                    PlanWarning(
+                        code=READING_LLM_UNAVAILABLE,
+                        message=(
+                            f"{len(targets)} reading target(s) were read by rules only because "
+                            "pronunciation.llm is propose but no LLM is configured"
+                        ),
+                        severity="info",
+                    ),
+                ),
+            )
         outcome = await self.proposer.propose(document, targets, budget=self.budget)
         if self.recorder is not None and outcome.answers:
             self.recorder.record(document, targets, outcome.answers)
@@ -204,6 +222,7 @@ async def romanize_texts(
 
 
 __all__ = [
+    "READING_LLM_UNAVAILABLE",
     "READING_PROPOSAL_INCOMPLETE",
     "PronunciationResult",
     "PronunciationService",

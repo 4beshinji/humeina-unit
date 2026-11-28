@@ -49,9 +49,9 @@
 
 ### 3. LLM を必要な箇所だけに使う
 
-`analysis.llm_policy` で、LLM に送る範囲を選べます。
+演出は `expression.policy`、読みは `pronunciation.llm` で、LLM に送る範囲を別々に選べます。
 
-| `llm_policy` | 動作 | 向いている用途 |
+| `expression.policy` | 動作 | 向いている用途 |
 | --- | --- | --- |
 | `off` | LLM を使わず、辞書・ルビ・ルールだけで読む | 一般の文章、LLM を用意できない環境 |
 | `selective` | 未解決の台詞・心内語だけを LLM に送る | 小説を少ない計算量で読む |
@@ -105,14 +105,18 @@ uv run yomiage read "https://www.aozora.gr.jp/cards/000879/files/127_15260.html"
 ユーザー設定（`~/.config/humeina-unit/config.yaml`）に次のように書きます。
 
 ```yaml
-analysis:
+pronunciation:
+  dictionaries:
+    common: dictionaries/common.yaml
+    work: dictionaries/my-novel.yaml
+  detect: [explicit, latin]    # 明示範囲と英字語句を読みの問い合わせ候補にする
+  llm: propose                 # off / propose。辞書で決まらない候補だけ LLM に提案させる
+expression:
   content_kind: novel          # plain（一般文章） / novel（小説） / script（台本）
-  llm_policy: selective        # off / selective / full
-  common_dictionary: dictionaries/common.yaml
-  work_dictionary: dictionaries/my-novel.yaml
-  suggest_readings: true       # 英字語句の読みを LLM に提案させる
-  reading_proposals: dictionaries/proposed.yaml   # 提案の保存先（未確認）
+  policy: selective            # off / selective / full
 ```
+
+旧形式の `analysis:` 節も読み込めます（読み込み時に上の形式へ変換し、warning を出します）。
 
 辞書ファイルの例です。`before` / `after` を付けると、前後の文字列が一致する箇所だけに適用されます。
 
@@ -184,8 +188,8 @@ LLM の提案は `status: proposed` のファイルに保存されます。内�
 | 症状 | 確認すること |
 | --- | --- |
 | 固有名詞を読み間違える | 作品辞書に登録したか。ルビのあるページなら取得元の本文にルビが残っているか |
-| 台詞の話者が決まらない | 根拠がない台詞はわざと未解決にしている。`llm_policy` を `selective` / `full` にする |
-| 場面・感情に合わせた読み分けがされない | `llm_policy` が `off` になっていないか、LLM の API key・接続先 |
+| 台詞の話者が決まらない | 根拠がない台詞はわざと未解決にしている。`expression.policy` を `selective` / `full` にする |
+| 場面・感情に合わせた読み分けがされない | `expression.policy` が `off` になっていないか、LLM の API key・接続先 |
 | 音が出ない | `aplay` が入っているか。`curl http://localhost:50021/version` で VOICEVOX が応答するか |
 | `news` / `slack` がエラーで終わる | 追加機能を入れたか（`uv sync --extra news` など） |
 

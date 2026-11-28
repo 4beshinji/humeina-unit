@@ -18,9 +18,11 @@ from ..nlp.pipeline import NLPAnalyzer
 from ..nlp.scene_analyzer import SceneAnalyzer
 from ..nlp.speaker import SpeakerExtractor
 from ..nlp.text_processor import TextProcessor
+from ..ports.llm import as_structured_llm
+from ..ports.pronunciation import PronunciationContext
 from ..ports.sources import URLPolicy
 from ..reader.character_db import CharacterDB
-from ..settings import AnalysisSettings
+from ..settings import AnalysisSettings, SpeechSettings
 from ..sources import registry
 from ..sources.base import ChapterInfo
 from .manifest import BatchManifest, ChapterMeta, SentenceEntry
@@ -96,22 +98,28 @@ class BatchAnalyzer:
         voice_profile: Any = None,
         url_policy: URLPolicy | None = None,
         analysis_settings: AnalysisSettings | None = None,
+        speech_settings: SpeechSettings | None = None,
     ):
-        self.settings = analysis_settings or AnalysisSettings(
-            context_tokens=context_tokens,
-            context_safety_ratio=context_safety_ratio,
-            max_items=analysis_window_sentences,
-        )
+        if speech_settings is None:
+            speech_settings = SpeechSettings.from_analysis(
+                analysis_settings or AnalysisSettings(max_items=analysis_window_sentences)
+            )
+        self.speech = speech_settings
+        #: 非推奨の互換 view（BND-008 で削除）。
+        self.settings = analysis_settings or AnalysisSettings.from_speech(speech_settings)
         self.llm = llm
+        self._mount = as_structured_llm(llm, consumer="BatchAnalyzer") if llm is not None else None
         self.processor = text_processor or TextProcessor()
-        self.classifier = classifier or TextClassifier(self.settings.content_kind)
+        self.classifier = classifier or TextClassifier(self.speech.expression.content_kind)
         self.speaker_extractor = speaker_extractor or SpeakerExtractor()
         self.window_chars = analysis_window_chars
         self.window_sentences = analysis_window_sentences
-        self.token_budget = TokenBudget(
-            context_tokens=self.settings.context_tokens,
-            safety_ratio=self.settings.context_safety_ratio,
-            max_items=self.settings.max_items,
+        # 窓の context は LLM provider の設定が正。LLM が無い実行は identity 用の既定値。
+        max_items = self.speech.expression.max_items
+        self.token_budget = (
+            self._mount.context_budget("scene_analysis", max_items=max_items)
+            if self._mount is not None
+            else TokenBudget(context_tokens, context_safety_ratio, max_items)
         )
         self.analysis_strategy = analysis_strategy
         self.voice_profile = voice_profile
@@ -124,8 +132,8 @@ class BatchAnalyzer:
         output_dir: str | None = None,
         chapter_range: tuple[int, int] | None = None,
     ) -> BatchManifest:
-        scope = getattr(self.llm, "ensure_job_scope", None)
-        async with scope("batch-analysis") if callable(scope) else nullcontext():
+        scope = self._mount.ensure_job_scope if self._mount is not None else None
+        async with scope("batch-analysis") if scope is not None else nullcontext():
             return await self._analyze_impl(url, mode, output_dir, chapter_range)
 
     async def _analyze_impl(
@@ -209,7 +217,7 @@ class BatchAnalyzer:
             all_chapter_texts.append((ch_meta, document))
 
             # 品質比較用の明示的exhaustiveモードだけ旧人物発見passを行う。
-            if self.analysis_strategy == "exhaustive" and self.settings.llm_policy == "full":
+            if self.analysis_strategy == "exhaustive" and self.speech.expression.policy == "full":
                 for window in self._split_windows(clean_text, self.window_chars):
                     await self._discover_characters(window, char_db)
 
@@ -218,19 +226,19 @@ class BatchAnalyzer:
             SceneAnalyzer(
                 self.llm,
                 budget=self.token_budget,
-                max_output_tokens=self.settings.max_output_tokens,
-                max_requests=self.settings.max_requests,
+                max_requests=self.speech.expression.max_requests,
                 id_key="id",
             )
-            if self.llm is not None and self.settings.llm_policy != "off"
+            if self.llm is not None and self.speech.expression.policy != "off"
             else None
         )
         nlp = NLPAnalyzer(
+            llm=self.llm,
             text_processor=self.processor,
             classifier=self.classifier,
             speaker_extractor=self.speaker_extractor,
             scene_analyzer=scene,
-            analysis_settings=self.settings,
+            speech_settings=self.speech,
         )
         documents = []
         for ch_meta, document in all_chapter_texts:
@@ -239,6 +247,7 @@ class BatchAnalyzer:
                 document,
                 known_characters=char_db.known_names,
                 character_db=char_db,
+                pronunciation_context=PronunciationContext(work_key=work_id, mode="batch"),
             )
             documents.append(analyzed.document.to_dict())
             for seg in analyzed:
@@ -271,11 +280,11 @@ class BatchAnalyzer:
         manifest.source_documents = documents
         semantic = {
             "documents": documents,
-            "analysis": self.settings.model_dump(),
+            "analysis": self.speech.model_dump(mode="json"),
             "strategy": self.analysis_strategy,
             "rules_version": "speech-quality-2",
-            "analysis_backend": self.llm.analysis_identity()
-            if callable(getattr(self.llm, "analysis_identity", None))
+            "analysis_backend": self._mount.analysis_identity()
+            if self._mount is not None
             else {},
             "sentences": [vars(s) for s in manifest.sentences],
         }
@@ -506,13 +515,12 @@ class BatchAnalyzer:
         retry_missing: bool = True,
     ) -> dict[int, dict]:
         """旧Batch呼び出し元用adapter。窓と応答検証はSceneAnalyzerに集約する。"""
-        if self.llm is None or self.settings.llm_policy == "off":
+        if self.llm is None or self.speech.expression.policy == "off":
             return {}
         scene = SceneAnalyzer(
             self.llm,
             budget=self.token_budget,
-            max_output_tokens=self.settings.max_output_tokens,
-            max_requests=self.settings.max_requests,
+            max_requests=self.speech.expression.max_requests,
             id_key="id",
         )
         segments = [

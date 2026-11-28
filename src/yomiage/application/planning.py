@@ -76,6 +76,19 @@ def _analysis_llm(analyzer: object) -> StructuredLLM | None:
     return llm if isinstance(llm, StructuredLLM) else None
 
 
+def _analysis_identity(analyzer: object) -> dict:
+    """plan identity に入れる解析設定。新設定を持つ analyzer は読み補正・演出を別々に入れる。"""
+
+    speech = getattr(analyzer, "speech_settings", None)
+    if speech is not None and callable(getattr(speech, "model_dump", None)):
+        identity = {"speech": speech.model_dump(mode="json")}
+        pronunciation = getattr(analyzer, "pronunciation", None)
+        if callable(getattr(pronunciation, "identity", None)):
+            identity["pronunciation"] = pronunciation.identity()
+        return identity
+    return analyzer.settings.model_dump(mode="json")
+
+
 def _value(item: object, name: str, *aliases: str, default: Any = None) -> Any:
     """属性または mapping から値を読む。``None`` は alias を順に試す。"""
 
@@ -559,7 +572,7 @@ class UtterancePlanner:
                 "source": source,
                 "document": document.to_dict(),
                 "utterances": [u.to_dict() for u in plan.utterances],
-                "analysis": analyzer.settings.model_dump(mode="json"),
+                "analysis": _analysis_identity(analyzer),
                 "rules_version": "speech-quality-2",
                 "analysis_backend": llm.analysis_identity() if llm is not None else {},
                 "config": core_identity.config_fingerprint(config or {}),

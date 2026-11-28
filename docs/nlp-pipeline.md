@@ -8,7 +8,7 @@ flowchart TD
     A[本文・HTMLルビ・明示修正] --> B[TextDocument: 原文と位置付き読み]
     B --> C[正規化と共通・作品辞書]
     C --> D[構造分類と根拠のある話者確定]
-    D --> E{analysis.llm_policy}
+    D --> E{expression.policy}
     E -->|off| G[UtterancePlan]
     E -->|selective: 未解決だけ| F[SceneAnalyzer: 予算内の窓]
     E -->|full: 全対象| F
@@ -35,10 +35,13 @@ flowchart TD
 `render_speech_text()`は続いて既存の数式辞書・規則を適用する。字幕・表示用本文は上書きしない。
 低水準の互換API `TextProcessor.process()`は従来の文字列クリーニングとして残る。
 
-辞書のYAML形式・保存先は[設定リファレンス](configuration.md#analysis)を参照。
-未登録の日本語全語をLLMへ送ることはない。`TextDocument.reading_targets`で明示した範囲と、
-`suggest_readings: true`の場合の英字語句だけを候補にする。提案は仮名・ID・範囲を検証し、
-上位の読みを上書きしない。`reading_proposals`の保存ファイルは未確認扱いで、辞書としては使えない。
+辞書のYAML形式・保存先は[設定リファレンス](configuration.md#pronunciation-と-expression)を参照。
+読み補正（`PronunciationService`）は演出の LLM 分析とは独立して動き、`pronunciation.llm: propose`
+のときだけ LLM に問い合わせる。未登録の日本語全語をLLMへ送ることはない。`pronunciation.detect`の
+検出器（`explicit`: `TextDocument.reading_targets`で明示した範囲、`latin`: 英字語句）が挙げた
+箇所だけを候補にし、同じ表層・同じ前後文脈の出現は 1 回だけ問い合わせる。提案は仮名・ID・範囲を検証し、
+上位の読みを上書きしない。失敗・予算超過で決まらなかった箇所は plan warning
+`READING_PROPOSAL_INCOMPLETE` に件数だけを残す（本文は残さない）。
 
 ## 構造と話者
 
@@ -60,14 +63,14 @@ flowchart TD
 
 ## LLM窓と保留
 
-| llm_policy | 動作 |
+| expression.policy | 動作 |
 |---|---|
 | `off` | LLM構築・probe・生成を行わない。辞書・指定・規則だけで合成可能 |
-| `selective` | 未解決の台詞・心内語と、明示的に有効にした読み候補を対象にする。地の文は中立 |
+| `selective` | 未解決の台詞・心内語を対象にする。地の文は中立 |
 | `full` | 場面区切り以外を分析。規則や明示指定で確定した話者は保護する |
 
 既知話者の台詞にLLMで演出を付けたい場合は`full`を使う。新規の推奨例は一般文章向けに
-`plain/off`を明示する。未指定の旧設定と配布設定は`novel/full`を維持している。
+`plain/off`を明示する。旧設定と配布設定は`novel/full`を維持している。
 聴感比較を終える前に既存利用者の解析範囲を切り替えないためである。
 
 `SceneAnalyzer`はsystem・指示・既知人物・周辺文脈・対象本文を同じ入力予算に含める。
@@ -82,7 +85,7 @@ context超過の二分割には深さ・要求数上限があり、予算切れ�
 物理要求の再試行・キャッシュ・使用量計測は既存の`LLMService`が担当する。
 
 窓を作っても、現在のReaderはPlan全体の確定後に再生する。先頭窓からの即時再生は未実装。
-ニュースの要約・翻訳は読み上げの`llm_policy`とは独立した明示機能である。
+ニュースの要約・翻訳は読み上げの`expression.policy`・`pronunciation.llm`とは独立した明示機能である。
 
 ## パラメータと再利用
 

@@ -147,3 +147,33 @@ rollback は旧データを復元するだけで、新 plan/run を削除しま�
 - legacy manifest に欠損/破損 WAV がある場合、import はできても completion は partial/failed になります。
 - backup の取得時点と SQLite の transaction 時点がずれる可能性があります。停止時間を確保し、
   checksum と job 状態を同時に記録してください。
+
+## 旧 analysis 設定の移行
+
+ADR-0004（BND-002）で、旧 `analysis` 節を読み補正 `pronunciation` と演出 `expression` に分けた。
+旧 `analysis` は読み込み時に自動変換されるので、設定ファイルを書き換えなくても挙動は変わらない。
+書き換える場合は次の表に従う。
+
+| 旧設定 | 新設定 |
+|---|---|
+| `analysis.llm_policy: off` | `expression.policy: off`, `pronunciation.llm: off` |
+| `analysis.llm_policy: selective` | `expression.policy: selective`, `pronunciation.llm: propose` |
+| `analysis.llm_policy: full` | `expression.policy: full`, `pronunciation.llm: propose` |
+| `analysis.suggest_readings: false` | `pronunciation.detect: [explicit]` |
+| `analysis.suggest_readings: true` | `pronunciation.detect: [explicit, latin]` |
+| `analysis.common_dictionary` / `work_dictionary` | `pronunciation.dictionaries.common` / `work` |
+| `analysis.reading_proposals` | 削除（warning）。回答は回答ストア（BND-005）へ保存する |
+| `analysis.content_kind` | `expression.content_kind` |
+| `analysis.max_items` / `max_requests` | `expression.max_items` / `max_requests`（旧設定では読み提案も同じ値を使う） |
+| `analysis.context_tokens` / `context_safety_ratio` / `max_output_tokens` | 削除。`llm.providers.*.context_tokens` / `llm.limits.context_safety_ratio` / `llm.routes.*.max_output_tokens` が正 |
+
+公開契約の変更:
+
+- `load_config()` の戻り値は `analysis` を含まず、`pronunciation` / `expression` を含む。
+  `AnalysisSettings.from_config()` と `Settings.analysis` は読み取り専用の互換 view として残る（BND-008 で削除）。
+- 配布設定は `analysis` ではなく `pronunciation.llm: "off"` / `expression.policy: full` を持つ。
+  旧既定（`llm_policy: full`）との違いは、`TextDocument.reading_targets` で明示した範囲を LLM に
+  問い合わせないことだけで、配布物の入口は明示範囲を作らないため本番の要求は変わらない。
+- `analysis.reading_proposals` の YAML は書き出さない（前後 32 文字の本文を保存していたため）。
+- 解析設定は plan identity に入るので、既存の plan は再解析時に新しい `plan_id` になる。
+- readiness の LLM 項目は、要求する消費者が無いと `status: disabled` を返す（従来は `unknown`）。
