@@ -293,7 +293,8 @@ LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以
 | フィールド | 既定値 | 意味 |
 |---|---|---|
 | `pronunciation.dictionaries.common` / `.work` | null | 確認済みYAML辞書。作品が共通より優先 |
-| `pronunciation.detect` | `[explicit, latin]` | 問い合わせ候補の検出器。`explicit` は `TextDocument.reading_targets` |
+| `pronunciation.detect` | `[explicit, latin, homograph, numeric_unit, rare_kanji, ruby]` | 問い合わせ候補の検出器（[NLPパイプライン](nlp-pipeline.md#読み補正の検出器と同梱資源)） |
+| `pronunciation.max_targets` | 200 | 一文書の問い合わせ候補の上限。超過分は理由の優先順で切り、件数を plan warning に出す |
 | `pronunciation.llm` | `off` | `off` / `propose`。`propose` で LLM が無ければ規則だけで読み、plan warning を残す |
 | `pronunciation.max_items` | 25 | 一要求の target 数上限 |
 | `pronunciation.max_requests` | 20 | 一文書の要求数上限。超過分は未解決として plan warning |

@@ -1,0 +1,996 @@
+# 同形異音語・数字＋助数詞の読み候補（BND-004）。
+# 生成: scripts/build_reading_resources.py。手で編集せず、スクリプトの CURATED を直す。
+schema_version: 1
+sources:
+- name: 大規模振り仮名注釈付きコーパスを用いた同形異音語の読み分類（言語処理学会第28回年次大会, 2022）付録
+  url: https://anlp.jp/proceedings/annual_meeting/2022/pdf_dir/E7-2.pdf
+  license: CC BY 4.0
+  used_for: 表層の一覧（一字の語などを除いた部分集合）
+- name: 国立国会図書館 振り仮名注釈コーパス（青空文庫コーパス）
+  url: https://github.com/ndl-lab/huriganacorpus-aozora
+  license: No Copyright
+  used_for: corpus_counts（候補ごとの出現数。点字由来の表記を照合）
+entries:
+- surface: 大分
+  kind: homograph
+  candidates:
+  - だいぶ
+  - だいぶん
+  - おおいた
+  corpus_counts:
+    だいぶ: 803
+    だいぶん: 97
+    おおいた: 11
+- surface: 人気
+  kind: homograph
+  candidates:
+  - にんき
+  - ひとけ
+  - じんき
+  corpus_counts:
+    にんき: 348
+    ひとけ: 147
+    じんき: 44
+- surface: 市場
+  kind: homograph
+  candidates:
+  - いちば
+  - しじょう
+  corpus_counts:
+    いちば: 150
+    しじょう: 28
+- surface: 気質
+  kind: homograph
+  candidates:
+  - きしつ
+  - かたぎ
+  - きだて
+  corpus_counts:
+    きしつ: 229
+    かたぎ: 72
+    きだて: 11
+- surface: 上方
+  kind: homograph
+  candidates:
+  - かみがた
+  - じょうほう
+  corpus_counts:
+    かみがた: 369
+    じょうほう: 37
+- surface: 上手
+  kind: homograph
+  candidates:
+  - じょうず
+  - かみて
+  - うわて
+  corpus_counts:
+    じょうず: 1014
+    かみて: 48
+    うわて: 44
+- surface: 下手
+  kind: homograph
+  candidates:
+  - へた
+  - しもて
+  - したて
+  corpus_counts:
+    へた: 556
+    しもて: 43
+    したて: 22
+- surface: 人事
+  kind: homograph
+  candidates:
+  - じんじ
+  - ひとごと
+  corpus_counts:
+    じんじ: 119
+    ひとごと: 19
+- surface: 仮名
+  kind: homograph
+  candidates:
+  - かな
+  - かめい
+  corpus_counts:
+    かな: 60
+    かめい: 21
+- surface: 礼拝
+  kind: homograph
+  candidates:
+  - らいはい
+  - れいはい
+  corpus_counts:
+    らいはい: 53
+    れいはい: 51
+- surface: 遺言
+  kind: homograph
+  candidates:
+  - ゆいごん
+  - いごん
+  - いげん
+  corpus_counts:
+    ゆいごん: 195
+    いごん: 0
+    いげん: 14
+- surface: 後世
+  kind: homograph
+  candidates:
+  - こうせい
+  - ごせ
+  corpus_counts:
+    こうせい: 124
+    ごせ: 23
+- surface: 一途
+  kind: homograph
+  candidates:
+  - いちず
+  - いっと
+  corpus_counts:
+    いちず: 212
+    いっと: 24
+- surface: 一言
+  kind: homograph
+  candidates:
+  - ひとこと
+  - いちごん
+  - いちげん
+  corpus_counts:
+    ひとこと: 1054
+    いちごん: 56
+    いちげん: 12
+- surface: 最中
+  kind: homograph
+  candidates:
+  - さいちゅう
+  - さなか
+  - もなか
+  corpus_counts:
+    さいちゅう: 403
+    さなか: 38
+    もなか: 21
+- surface: 一目
+  kind: homograph
+  candidates:
+  - ひとめ
+  - いちもく
+  corpus_counts:
+    ひとめ: 577
+    いちもく: 78
+- surface: 足跡
+  kind: homograph
+  candidates:
+  - あしあと
+  - そくせき
+  corpus_counts:
+    あしあと: 395
+    そくせき: 41
+- surface: 今日
+  kind: homograph
+  candidates:
+  - きょう
+  - こんにち
+  corpus_counts:
+    きょう: 7524
+    こんにち: 1999
+- surface: 明日
+  kind: homograph
+  candidates:
+  - あす
+  - あした
+  - みょうにち
+  corpus_counts:
+    あす: 1624
+    あした: 929
+    みょうにち: 53
+- surface: 生物
+  kind: homograph
+  candidates:
+  - せいぶつ
+  - いきもの
+  - なまもの
+  corpus_counts:
+    せいぶつ: 148
+    いきもの: 43
+    なまもの: 7
+- surface: 変化
+  kind: homograph
+  candidates:
+  - へんか
+  - へんげ
+  corpus_counts:
+    へんか: 1210
+    へんげ: 56
+- surface: 大事
+  kind: homograph
+  candidates:
+  - だいじ
+  - おおごと
+  corpus_counts:
+    だいじ: 2746
+    おおごと: 54
+- surface: 水車
+  kind: homograph
+  candidates:
+  - すいしゃ
+  - みずぐるま
+  corpus_counts:
+    すいしゃ: 141
+    みずぐるま: 15
+- surface: 大家
+  kind: homograph
+  candidates:
+  - たいか
+  - たいけ
+  - おおや
+  corpus_counts:
+    たいか: 164
+    たいけ: 80
+    おおや: 48
+- surface: 心中
+  kind: homograph
+  candidates:
+  - しんじゅう
+  - しんちゅう
+  corpus_counts:
+    しんじゅう: 300
+    しんちゅう: 235
+- surface: 一時
+  kind: homograph
+  candidates:
+  - いちじ
+  - いっとき
+  - いちどき
+  - ひととき
+  corpus_counts:
+    いちじ: 1511
+    いっとき: 381
+    いちどき: 49
+    ひととき: 24
+- surface: 一定
+  kind: homograph
+  candidates:
+  - いってい
+  - いちじょう
+  corpus_counts:
+    いってい: 253
+    いちじょう: 18
+- surface: 一方
+  kind: homograph
+  candidates:
+  - いっぽう
+  - ひとかた
+  corpus_counts:
+    いっぽう: 3374
+    ひとかた: 111
+- surface: 一夜
+  kind: homograph
+  candidates:
+  - ひとよ
+  - いちや
+  corpus_counts:
+    ひとよ: 36
+    いちや: 4
+- surface: 火口
+  kind: homograph
+  candidates:
+  - かこう
+  - ひぐち
+  - ほくち
+  corpus_counts:
+    かこう: 41
+    ひぐち: 18
+    ほくち: 1
+- surface: 花弁
+  kind: homograph
+  candidates:
+  - かべん
+  - はなびら
+  corpus_counts:
+    かべん: 61
+    はなびら: 22
+- surface: 玩具
+  kind: homograph
+  candidates:
+  - おもちゃ
+  - がんぐ
+  corpus_counts:
+    おもちゃ: 213
+    がんぐ: 32
+- surface: 強力
+  kind: homograph
+  candidates:
+  - きょうりょく
+  - ごうりき
+  corpus_counts:
+    きょうりょく: 89
+    ごうりき: 49
+- surface: 金色
+  kind: homograph
+  candidates:
+  - きんいろ
+  - こんじき
+  corpus_counts:
+    きんいろ: 387
+    こんじき: 195
+- surface: 経緯
+  kind: homograph
+  candidates:
+  - いきさつ
+  - けいい
+  corpus_counts:
+    いきさつ: 58
+    けいい: 17
+- surface: 故郷
+  kind: homograph
+  candidates:
+  - こきょう
+  - ふるさと
+  corpus_counts:
+    こきょう: 833
+    ふるさと: 160
+- surface: 紅葉
+  kind: homograph
+  candidates:
+  - もみじ
+  - こうよう
+  corpus_counts:
+    もみじ: 179
+    こうよう: 142
+- surface: 根本
+  kind: homograph
+  candidates:
+  - こんぽん
+  - ねもと
+  corpus_counts:
+    こんぽん: 283
+    ねもと: 32
+- surface: 山陰
+  kind: homograph
+  candidates:
+  - さんいん
+  - やまかげ
+  corpus_counts:
+    さんいん: 80
+    やまかげ: 40
+- surface: 上下
+  kind: homograph
+  candidates:
+  - じょうげ
+  - うえした
+  - かみしも
+  corpus_counts:
+    じょうげ: 352
+    うえした: 34
+    かみしも: 27
+- surface: 身体
+  kind: homograph
+  candidates:
+  - からだ
+  - しんたい
+  corpus_counts:
+    からだ: 2890
+    しんたい: 63
+- surface: 水面
+  kind: homograph
+  candidates:
+  - すいめん
+  - みなも
+  - みのも
+  corpus_counts:
+    すいめん: 334
+    みなも: 66
+    みのも: 6
+- surface: 世論
+  kind: homograph
+  candidates:
+  - よろん
+  - せろん
+  corpus_counts:
+    よろん: 5
+    せろん: 5
+- surface: 清水
+  kind: homograph
+  candidates:
+  - しみず
+  - きよみず
+  - せいすい
+  corpus_counts:
+    しみず: 397
+    きよみず: 31
+    せいすい: 11
+- surface: 大手
+  kind: homograph
+  candidates:
+  - おおて
+  - おおで
+  corpus_counts:
+    おおて: 152
+    おおで: 116
+- surface: 大人
+  kind: homograph
+  candidates:
+  - おとな
+  - たいじん
+  - うし
+  corpus_counts:
+    おとな: 904
+    たいじん: 67
+    うし: 45
+- surface: 大勢
+  kind: homograph
+  candidates:
+  - おおぜい
+  - たいせい
+  corpus_counts:
+    おおぜい: 1225
+    たいせい: 105
+- surface: 中間
+  kind: homograph
+  candidates:
+  - ちゅうかん
+  - ちゅうげん
+  corpus_counts:
+    ちゅうかん: 154
+    ちゅうげん: 143
+- surface: 日向
+  kind: homograph
+  candidates:
+  - ひなた
+  - ひゅうが
+  corpus_counts:
+    ひなた: 153
+    ひゅうが: 34
+- surface: 牧場
+  kind: homograph
+  candidates:
+  - ぼくじょう
+  - まきば
+  corpus_counts:
+    ぼくじょう: 125
+    まきば: 26
+- surface: 末期
+  kind: homograph
+  candidates:
+  - まっき
+  - まつご
+  corpus_counts:
+    まっき: 55
+    まつご: 41
+- surface: 利益
+  kind: homograph
+  candidates:
+  - りえき
+  - りやく
+  corpus_counts:
+    りえき: 210
+    りやく: 21
+- surface: 工夫
+  kind: homograph
+  candidates:
+  - くふう
+  - こうふ
+  corpus_counts:
+    くふう: 706
+    こうふ: 34
+- surface: 施行
+  kind: homograph
+  candidates:
+  - しこう
+  - せこう
+  - せぎょう
+  corpus_counts:
+    しこう: 9
+    せこう: 1
+    せぎょう: 17
+- surface: 博士
+  kind: homograph
+  candidates:
+  - はかせ
+  - はくし
+  corpus_counts:
+    はかせ: 1228
+    はくし: 1016
+- surface: 文書
+  kind: homograph
+  candidates:
+  - ぶんしょ
+  - もんじょ
+  corpus_counts:
+    ぶんしょ: 65
+    もんじょ: 24
+- surface: 見物
+  kind: homograph
+  candidates:
+  - けんぶつ
+  - みもの
+  corpus_counts:
+    けんぶつ: 1580
+    みもの: 60
+- surface: 清浄
+  kind: homograph
+  candidates:
+  - せいじょう
+  - しょうじょう
+  corpus_counts:
+    せいじょう: 84
+    しょうじょう: 25
+- surface: 谷間
+  kind: homograph
+  candidates:
+  - たにま
+  - たにあい
+  corpus_counts:
+    たにま: 250
+    たにあい: 69
+- surface: 追従
+  kind: homograph
+  candidates:
+  - ついしょう
+  - ついじゅう
+  corpus_counts:
+    ついしょう: 71
+    ついじゅう: 24
+- surface: 墓石
+  kind: homograph
+  candidates:
+  - はかいし
+  - ぼせき
+  corpus_counts:
+    はかいし: 60
+    ぼせき: 37
+- surface: 大文字
+  kind: homograph
+  candidates:
+  - おおもじ
+  - だいもんじ
+  corpus_counts:
+    おおもじ: 18
+    だいもんじ: 5
+- surface: 兵法
+  kind: homograph
+  candidates:
+  - へいほう
+  - ひょうほう
+  corpus_counts:
+    へいほう: 260
+    ひょうほう: 19
+- surface: 現世
+  kind: homograph
+  candidates:
+  - げんせ
+  - げんせい
+  - げんぜ
+  corpus_counts:
+    げんせ: 76
+    げんせい: 6
+    げんぜ: 6
+- surface: 日中
+  kind: homograph
+  candidates:
+  - にっちゅう
+  - にちじゅう
+  - ひなか
+  corpus_counts:
+    にっちゅう: 106
+    にちじゅう: 109
+    ひなか: 15
+- surface: 夜中
+  kind: homograph
+  candidates:
+  - よなか
+  - やちゅう
+  corpus_counts:
+    よなか: 567
+    やちゅう: 105
+- surface: 大人気
+  kind: homograph
+  candidates:
+  - おとなげ
+  - だいにんき
+  corpus_counts:
+    おとなげ: 38
+    だいにんき: 5
+- surface: 半月
+  kind: homograph
+  candidates:
+  - はんつき
+  - はんげつ
+  corpus_counts:
+    はんつき: 289
+    はんげつ: 18
+- surface: 外面
+  kind: homograph
+  candidates:
+  - がいめん
+  - そとづら
+  - げめん
+  corpus_counts:
+    がいめん: 31
+    そとづら: 1
+    げめん: 4
+- surface: 法衣
+  kind: homograph
+  candidates:
+  - ころも
+  - ほうえ
+  - ほうい
+  corpus_counts:
+    ころも: 118
+    ほうえ: 53
+    ほうい: 16
+- surface: 昨日
+  kind: homograph
+  candidates:
+  - きのう
+  - さくじつ
+  corpus_counts:
+    きのう: 1744
+    さくじつ: 213
+- surface: 氷柱
+  kind: homograph
+  candidates:
+  - つらら
+  - ひょうちゅう
+  corpus_counts:
+    つらら: 31
+    ひょうちゅう: 11
+- surface: 風車
+  kind: homograph
+  candidates:
+  - かざぐるま
+  - ふうしゃ
+  corpus_counts:
+    かざぐるま: 47
+    ふうしゃ: 41
+- surface: 寒気
+  kind: homograph
+  candidates:
+  - かんき
+  - さむけ
+  corpus_counts:
+    かんき: 93
+    さむけ: 73
+- surface: 逆手
+  kind: homograph
+  candidates:
+  - さかて
+  - ぎゃくて
+  corpus_counts:
+    さかて: 54
+    ぎゃくて: 9
+- surface: 色紙
+  kind: homograph
+  candidates:
+  - しきし
+  - いろがみ
+  corpus_counts:
+    しきし: 60
+    いろがみ: 16
+- surface: 白髪
+  kind: homograph
+  candidates:
+  - しらが
+  - はくはつ
+  corpus_counts:
+    しらが: 213
+    はくはつ: 82
+- surface: 一所
+  kind: homograph
+  candidates:
+  - いっしょ
+  - ひとところ
+  corpus_counts:
+    いっしょ: 297
+    ひとところ: 39
+- surface: 一声
+  kind: homograph
+  candidates:
+  - ひとこえ
+  - いっせい
+  corpus_counts:
+    ひとこえ: 211
+    いっせい: 39
+- surface: 一片
+  kind: homograph
+  candidates:
+  - いっぺん
+  - ひとひら
+  - ひときれ
+  corpus_counts:
+    いっぺん: 151
+    ひとひら: 16
+    ひときれ: 15
+- surface: 何時
+  kind: homograph
+  candidates:
+  - いつ
+  - なんじ
+  - なんどき
+  corpus_counts:
+    いつ: 1115
+    なんじ: 140
+    なんどき: 64
+- surface: 芥子
+  kind: homograph
+  candidates:
+  - けし
+  - からし
+  corpus_counts:
+    けし: 9
+    からし: 5
+- surface: 気骨
+  kind: homograph
+  candidates:
+  - きぼね
+  - きこつ
+  corpus_counts:
+    きぼね: 20
+    きこつ: 17
+- surface: 銀杏
+  kind: homograph
+  candidates:
+  - いちょう
+  - ぎんなん
+  corpus_counts:
+    いちょう: 177
+    ぎんなん: 45
+- surface: 後々
+  kind: homograph
+  candidates:
+  - のちのち
+  - あとあと
+  corpus_counts:
+    のちのち: 75
+    あとあと: 28
+- surface: 御供
+  kind: homograph
+  candidates:
+  - おとも
+  - ごくう
+  - おそなえ
+  corpus_counts:
+    おとも: 30
+    ごくう: 12
+    おそなえ: 9
+- surface: 細々
+  kind: homograph
+  candidates:
+  - こまごま
+  - ほそぼそ
+  corpus_counts:
+    こまごま: 86
+    ほそぼそ: 62
+- surface: 細目
+  kind: homograph
+  candidates:
+  - ほそめ
+  - さいもく
+  corpus_counts:
+    ほそめ: 125
+    さいもく: 16
+- surface: 疾風
+  kind: homograph
+  candidates:
+  - しっぷう
+  - はやて
+  corpus_counts:
+    しっぷう: 158
+    はやて: 45
+- surface: 菖蒲
+  kind: homograph
+  candidates:
+  - あやめ
+  - しょうぶ
+  corpus_counts:
+    あやめ: 52
+    しょうぶ: 29
+- surface: 世路
+  kind: homograph
+  candidates:
+  - せいろ
+  - せろ
+  corpus_counts:
+    せいろ: 11
+    せろ: 7
+- surface: 船底
+  kind: homograph
+  candidates:
+  - ふなぞこ
+  - せんてい
+  corpus_counts:
+    ふなぞこ: 76
+    せんてい: 17
+- surface: 早急
+  kind: homograph
+  candidates:
+  - さっきゅう
+  - そうきゅう
+  corpus_counts:
+    さっきゅう: 22
+    そうきゅう: 9
+- surface: 造作
+  kind: homograph
+  candidates:
+  - ぞうさ
+  - ぞうさく
+  corpus_counts:
+    ぞうさ: 145
+    ぞうさく: 43
+- surface: 二重
+  kind: homograph
+  candidates:
+  - ふたえ
+  - にじゅう
+  corpus_counts:
+    ふたえ: 46
+    にじゅう: 18
+- surface: 目下
+  kind: homograph
+  candidates:
+  - もっか
+  - めした
+  corpus_counts:
+    もっか: 160
+    めした: 26
+- surface: 夜話
+  kind: homograph
+  candidates:
+  - やわ
+  - よばなし
+  corpus_counts:
+    やわ: 9
+    よばなし: 6
+- surface: 野馬
+  kind: homograph
+  candidates:
+  - のうま
+  - やば
+  corpus_counts:
+    のうま: 16
+    やば: 6
+- surface: 野分
+  kind: homograph
+  candidates:
+  - のわき
+  - のわけ
+  corpus_counts:
+    のわき: 46
+    のわけ: 14
+- surface: 冷水
+  kind: homograph
+  candidates:
+  - れいすい
+  - ひやみず
+  corpus_counts:
+    れいすい: 49
+    ひやみず: 7
+- surface: 連中
+  kind: homograph
+  candidates:
+  - れんじゅう
+  - れんちゅう
+  corpus_counts:
+    れんじゅう: 864
+    れんちゅう: 659
+- surface: 飛沫
+  kind: homograph
+  candidates:
+  - しぶき
+  - ひまつ
+  corpus_counts:
+    しぶき: 90
+    ひまつ: 50
+- surface: 翡翠
+  kind: homograph
+  candidates:
+  - ひすい
+  - かわせみ
+  corpus_counts:
+    ひすい: 38
+    かわせみ: 11
+- surface: 意気地
+  kind: homograph
+  candidates:
+  - いくじ
+  - いきじ
+  corpus_counts:
+    いくじ: 369
+    いきじ: 20
+- surface: 一昨日
+  kind: homograph
+  candidates:
+  - おととい
+  - いっさくじつ
+  - おとつい
+  corpus_counts:
+    おととい: 208
+    いっさくじつ: 74
+    おとつい: 12
+- surface: 一昨年
+  kind: homograph
+  candidates:
+  - おととし
+  - いっさくねん
+  corpus_counts:
+    おととし: 62
+    いっさくねん: 60
+- surface: 明後日
+  kind: homograph
+  candidates:
+  - あさって
+  - みょうごにち
+  corpus_counts:
+    あさって: 168
+    みょうごにち: 53
+- surface: 読本
+  kind: homograph
+  candidates:
+  - とくほん
+  - よみほん
+  corpus_counts:
+    とくほん: 56
+    よみほん: 21
+- surface: 町家
+  kind: homograph
+  candidates:
+  - まちや
+  - ちょうか
+  corpus_counts:
+    まちや: 91
+    ちょうか: 69
+- surface: 一日
+  kind: numeric_unit
+  candidates:
+  - ついたち
+  - いちにち
+  - ひとひ
+  - いちじつ
+  corpus_counts:
+    ついたち: 149
+    いちにち: 4
+    ひとひ: 14
+    いちじつ: 8
+  rules:
+  - before: '[一二三四五六七八九十〇0-9０-９]月$'
+    reading: ついたち
+- surface: 一分
+  kind: numeric_unit
+  candidates:
+  - いちぶ
+  - いちぶん
+  - いっぷん
+  corpus_counts:
+    いちぶ: 29
+    いちぶん: 23
+    いっぷん: 0
+- surface: 何分
+  kind: numeric_unit
+  candidates:
+  - なにぶん
+  - なんぷん
+  corpus_counts:
+    なにぶん: 387
+    なんぷん: 45
+- surface: 十分
+  kind: numeric_unit
+  candidates:
+  - じゅうぶん
+  - じっぷん
+  corpus_counts:
+    じゅうぶん: 894
+    じっぷん: 0
+- surface: 五分
+  kind: numeric_unit
+  candidates:
+  - ごぶ
+  - ごふん
+  corpus_counts:
+    ごぶ: 0
+    ごふん: 0
+- surface: 一月
+  kind: numeric_unit
+  candidates:
+  - ひとつき
+  - いちがつ
+  corpus_counts:
+    ひとつき: 306
+    いちがつ: 0

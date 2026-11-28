@@ -10,14 +10,14 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import MutableMapping, Sequence
+from collections.abc import Callable, MutableMapping, Sequence
 from dataclasses import dataclass
 
 from loguru import logger
 
 from ..core.identity import fingerprint
 from ..core.models import PlanWarning
-from ..core.pronunciation import ReadingTarget
+from ..core.pronunciation import REASON_PRIORITY, ReadingAnswer, ReadingTarget, TargetReason
 from ..core.text import STATIC_READINGS, ReadingSpan, TextDocument
 from ..ports.llm import StructuredLLM
 from ..ports.pronunciation import (
@@ -33,6 +33,9 @@ from ..ports.pronunciation import (
 READING_PROPOSAL_INCOMPLETE = "READING_PROPOSAL_INCOMPLETE"
 READING_LLM_UNAVAILABLE = "READING_LLM_UNAVAILABLE"
 READING_ANSWER_CONFLICT = "READING_ANSWER_CONFLICT"
+READING_TARGETS_TRUNCATED = "READING_TARGETS_TRUNCATED"
+#: ルビの伝播で記録する回答の proposer。LLM ではないので自動では適用しない。
+RUBY_PROPOSER = {"kind": "ruby", "prompt_version": "1"}
 
 
 def proposer_key(identity: dict) -> str:
@@ -63,6 +66,8 @@ class PronunciationService:
         store: AnswerStore | None = None,
         apply_unconfirmed: bool = True,
         proposer_expected: bool = False,
+        max_targets: int = 200,
+        ruby_readings: Callable[[TextDocument], dict[str, str]] | None = None,
     ) -> None:
         self.processor = processor
         self.dictionary = dictionary
@@ -74,6 +79,13 @@ class PronunciationService:
         self.apply_unconfirmed = apply_unconfirmed
         #: 設定上は提案を求めているのに proposer が無い（LLM 未装備）場合に warning を出す。
         self.proposer_expected = proposer_expected
+        if max_targets < 1:
+            raise ValueError("max_targets must be positive")
+        self.max_targets = max_targets
+        #: ルビの伝播（RUBY 理由の target）に使う、表層 → ルビの読み。
+        self.ruby_readings = ruby_readings
+        #: エンジンの読みを照合できる実行か。BND-006 の probe が入るまでは常に False。
+        self.probe_available = False
 
     def identity(self) -> dict:
         """plan identity に入れる、読み補正の設定と proposer の識別情報。"""
@@ -119,13 +131,26 @@ class PronunciationService:
         store = self.store if work_key else None
         if self.proposer is None and not self.proposer_expected and store is None:
             return PronunciationResult(document)
-        targets = self.targets(document)
+        targets, truncated = self._limit(self.targets(document))
         if not targets:
             return PronunciationResult(document)
         current_key = proposer_key(self.proposer.identity()) if self.proposer else None
         stored = store.lookup(work_key, [t.key for t in targets]) if store else {}
+        if store is not None and self._record_ruby(document, targets, stored, work_key, store):
+            stored = store.lookup(work_key, [t.key for t in targets])
         readings, ask, conflicts = self._reuse(targets, stored, current_key)
         warnings: list[PlanWarning] = []
+        if truncated:
+            warnings.append(
+                PlanWarning(
+                    code=READING_TARGETS_TRUNCATED,
+                    message=(
+                        f"{truncated} reading target(s) were not asked because the document "
+                        f"exceeded pronunciation.max_targets ({self.max_targets})"
+                    ),
+                    severity="info",
+                )
+            )
         if conflicts:
             warnings.append(
                 PlanWarning(
@@ -180,6 +205,58 @@ class PronunciationService:
         ]
         return PronunciationResult(document.with_readings(spans), tuple(warnings))
 
+    def _limit(self, targets: list[ReadingTarget]) -> tuple[list[ReadingTarget], int]:
+        """probe の無い実行では難読漢字だけの target を落とし、上限を理由の優先順で適用する。
+
+        ルビの伝播だけの target は問い合わせないので上限に数えない。
+        """
+
+        if not self.probe_available:
+            targets = [t for t in targets if t.reasons != {TargetReason.RARE_KANJI}]
+        askable = [t for t in targets if t.reasons != {TargetReason.RUBY}]
+        if len(askable) <= self.max_targets:
+            return targets, 0
+        ranked = sorted(
+            askable,
+            key=lambda t: (min(REASON_PRIORITY[reason] for reason in t.reasons), t.start),
+        )
+        kept = {id(t) for t in ranked[: self.max_targets]}
+        limited = [t for t in targets if id(t) in kept or t.reasons == {TargetReason.RUBY}]
+        return limited, len(askable) - self.max_targets
+
+    def _record_ruby(
+        self,
+        document: TextDocument,
+        targets: list[ReadingTarget],
+        stored: dict,
+        work_key: str,
+        store: AnswerStore,
+    ) -> bool:
+        """ルビの再出現を ``proposer.kind=ruby`` の回答として記録する（未記録の key だけ）。"""
+
+        if self.ruby_readings is None:
+            return False
+        ruby = [t for t in targets if TargetReason.RUBY in t.reasons]
+        if not ruby:
+            return False
+        readings = self.ruby_readings(document)
+        key = proposer_key(RUBY_PROPOSER)
+        recorded = {k for k, rows in stored.items() if any(r.proposer_key == key for r in rows)}
+        answers = {
+            t.key: ReadingAnswer(t.key, "resolved", readings[t.surface], RUBY_PROPOSER)
+            for t in ruby
+            if t.surface in readings and t.key not in recorded
+        }
+        if not answers:
+            return False
+        store.record(
+            work_key,
+            [t for t in ruby if t.key in answers],
+            list(answers.values()),
+            proposer_key=key,
+        )
+        return True
+
     def _reuse(
         self,
         targets: list[ReadingTarget],
@@ -193,6 +270,10 @@ class PronunciationService:
         conflicts: set[str] = set()
         for target in targets:
             rows = stored.get(target.key, [])
+            if target.reasons == {TargetReason.RUBY} and not any(
+                r.decision == "accepted" for r in rows
+            ):
+                continue  # ルビの伝播だけの箇所は問い合わせない
             if not rows:
                 ask.append(target)
                 continue
@@ -205,6 +286,11 @@ class PronunciationService:
                 continue
             if any(r.decision == "rejected" for r in rows):
                 continue
+            # ルビの伝播による回答は確認前に適用しない。LLM にも聞き直さない。
+            automatic = [r for r in rows if r.proposer.get("kind") != "ruby"]
+            if not automatic:
+                continue
+            rows = automatic
             pending = {r.reading for r in rows if r.status == "resolved" and r.reading}
             if len(pending) > 1:
                 conflicts.add(target.key)
@@ -291,6 +377,8 @@ async def romanize_texts(
 
 __all__ = [
     "READING_ANSWER_CONFLICT",
+    "READING_TARGETS_TRUNCATED",
+    "RUBY_PROPOSER",
     "READING_LLM_UNAVAILABLE",
     "READING_PROPOSAL_INCOMPLETE",
     "PronunciationResult",

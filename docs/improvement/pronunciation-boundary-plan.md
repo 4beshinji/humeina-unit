@@ -3,7 +3,7 @@
 - **状態**: Proposed（2026-11-29 初版、同日レビューを反映して改訂）
 - **関連 ADR**: [ADR-0004](../adr/ADR-0004-pronunciation-expression-llm-boundaries.md)
 - **前提文書**: [speech-quality-refactoring-plan.md](speech-quality-refactoring-plan.md)（SQ-001〜007 の契約を引き継ぐ）
-- **進捗**: BND-001・BND-003・BND-002・BND-005・BND-009 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
+- **進捗**: BND-001・BND-003・BND-002・BND-005・BND-004・BND-009 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
 
 ## 0. 目的と設計原則
 
@@ -713,6 +713,27 @@ expression:
 - 受入: fixture（SQ-001 を拡張）で検出件数・理由が固定される。probe の無い実行で `rare_kanji` が
   問い合わせ対象にならない。`homograph` の候補外の読みを採用しない。
 - 失敗系: 壊れた `homographs.yaml` は起動時に明確なエラー（黙って空リストにしない）。
+- 実装上の決定（後続タスクが前提にするもの）:
+  - 資源の出典と検証（2026-11-29）: 常用漢字表は cjkvi-tables の `joyo2010.txt` を告示 PDF の
+    抽出テキストと照合（2,136 字すべて出現・削除 5 字は不出現）して自前で書き出した。同形異音語の
+    表層は言語処理学会 2022 論文付録（CC BY 4.0、205 語）、候補の出現数は NDL 振り仮名注釈コーパス
+    （青空文庫、No Copyright）。原データは `data/external/`（`.gitignore` 対象、`PROVENANCE.md` と
+    `SHA256SUMS` 付き）に保存し、`scripts/build_reading_resources.py` で再生成する。
+  - コーパスの読みは点字由来の表記（長音「ー」）なので、候補は人が標準のかなで `CURATED` に書き、
+    コーパスでの出現を照合する。出現しない候補は `UNATTESTED_OK` に明示したものだけ残す
+    （十分→じっぷん、一月→いちがつ など。分かち書きの都合でコーパスに現れない）。
+  - 205 語のうち、第 2 候補がコーパスで 5% 以上かつ 5 件以上あるものを中心に 115 語を採用した。
+    一字の語（表・角・骨・係・魚）は送り仮名の語幹と区別できないため外した。§12 の保留事項
+    （初期内容と保守方法）はこの方法で埋め、追加・修正は `CURATED` を直して再生成する。
+  - 確定規則は `before` / `after` の正規表現。初版は「X月」の後の「一日」→ついたちだけで、
+    コーパスで 99/99 一致した。規則は組み込み辞書（`builtin:homograph:*`、common 優先度）として
+    LLM や設定に関係なく適用する（挙動の変更）。
+  - 前後が漢字の出現は複合語として検出しない（論文の集計方法と同じ）。「一日中」「十一日」も対象外。
+  - `TargetReason.RUBY` を追加した。ルビの伝播だけの target は LLM に聞かず、上限にも数えない。
+    `proposer.kind=ruby` の pending は適用しない（承認後に適用）。
+  - `rare_kanji` は `PronunciationService.probe_available` が真のときだけ問い合わせる（BND-006 で設定）。
+  - `detect` の既定は §8.1 どおり全検出器（`ruby` を含む）。`pronunciation.llm: off` の既定では
+    LLM 要求は増えない。
 
 ### BND-010: provider 比較と既定経路の決定
 - `yomiage dict eval`（§11）。正解読み付き fixture を `tests/fixtures/` に置く（自作の文で、

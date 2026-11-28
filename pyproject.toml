@@ -51,6 +51,8 @@ packages = ["src/yomiage"]
 "src/yomiage/resources/config/voices.yaml" = "yomiage/resources/config/voices.yaml"
 "src/yomiage/resources/config/scene_params.yaml" = "yomiage/resources/config/scene_params.yaml"
 "src/yomiage/resources/config/math_dict.yaml" = "yomiage/resources/config/math_dict.yaml"
+"src/yomiage/resources/config/joyo_kanji.txt" = "yomiage/resources/config/joyo_kanji.txt"
+"src/yomiage/resources/config/homographs.yaml" = "yomiage/resources/config/homographs.yaml"
 
 [tool.ruff]
 target-version = "py312"

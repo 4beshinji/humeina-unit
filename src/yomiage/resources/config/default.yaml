@@ -4,7 +4,9 @@ pronunciation:
   dictionaries:
     common: null           # 共通の確認済み辞書（YAML）
     work: null             # 作品の確認済み辞書。共通より優先
-  detect: [explicit, latin]  # 問い合わせ候補の検出器
+  # 問い合わせ候補の検出器。rare_kanji は probe（エンジンの読み）が使える実行でだけ問い合わせる。
+  detect: [explicit, latin, homograph, numeric_unit, rare_kanji, ruby]
+  max_targets: 200         # 1 文書あたりの問い合わせ候補の上限
   llm: "off"               # "off" / propose。BND-011 の実測後に既定を見直す
   max_items: 25            # 1 要求あたりの target 数
   max_requests: 20         # 1 文書あたりの要求数

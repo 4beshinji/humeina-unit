@@ -542,8 +542,8 @@ SettingsPaths = StorageSettings
 
 # --- 読み補正・演出の設定（ADR-0004 §8） -----------------------------------------------------
 
-#: 実装済みの検出器。BND-004 で homograph / numeric_unit / rare_kanji を追加する。
-DetectorName = Literal["explicit", "latin"]
+#: 検出器（ADR-0004 §5）。``engine_mismatch`` は probe（BND-006）が使えるときに自動で加わる。
+DetectorName = Literal["explicit", "latin", "homograph", "numeric_unit", "rare_kanji", "ruby"]
 
 
 def _yaml_off(value: Any) -> Any:
@@ -565,7 +565,16 @@ class PronunciationSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     dictionaries: DictionaryPaths = Field(default_factory=DictionaryPaths)
-    detect: tuple[DetectorName, ...] = ("explicit", "latin")
+    detect: tuple[DetectorName, ...] = (
+        "explicit",
+        "latin",
+        "homograph",
+        "numeric_unit",
+        "rare_kanji",
+        "ruby",
+    )
+    #: 1 文書あたりの問い合わせ対象の上限。超過分は理由の優先順で切り、warning に件数を出す。
+    max_targets: int = Field(default=200, ge=1)
     llm: Literal["off", "propose"] = "off"
     #: 未確認（pending）の LLM 回答を当該 run に適用する。確認済みは常に適用する。
     apply_unconfirmed: bool = True

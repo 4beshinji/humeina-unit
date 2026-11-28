@@ -38,8 +38,7 @@ flowchart TD
 辞書のYAML形式・保存先は[設定リファレンス](configuration.md#pronunciation-と-expression)を参照。
 読み補正（`PronunciationService`）は演出の LLM 分析とは独立して動き、`pronunciation.llm: propose`
 のときだけ LLM に問い合わせる。未登録の日本語全語をLLMへ送ることはない。`pronunciation.detect`の
-検出器（`explicit`: `TextDocument.reading_targets`で明示した範囲、`latin`: 英字語句）が挙げた
-箇所だけを候補にし、同じ表層・同じ前後文脈の出現は 1 回だけ問い合わせる。提案は仮名・ID・範囲を検証し、
+検出器（次節）が挙げた箇所だけを候補にし、同じ表層・同じ前後文脈の出現は 1 回だけ問い合わせる。提案は仮名・ID・範囲を検証し、
 上位の読みを上書きしない。失敗・予算超過で決まらなかった箇所は plan warning
 `READING_PROPOSAL_INCOMPLETE` に件数だけを残す（本文は残さない）。
 
@@ -56,6 +55,30 @@ flowchart TD
 | 複数 proposer の `resolved` が食い違う | 適用しない（`READING_ANSWER_CONFLICT`）。`yomiage dict review` で決める |
 
 確認と辞書への昇格は [`yomiage dict`](cli-reference.md#読み辞書dict) で行う。
+
+### 読み補正の検出器と同梱資源
+
+| 検出器 | 規則 | LLM に聞くか |
+|---|---|---|
+| `explicit` | `TextDocument.reading_targets` で明示した範囲 | 聞く |
+| `latin` | 英字語句。静的読み・辞書・ルビで覆われたものは除く | 聞く（表層ごとに 1 回） |
+| `homograph` | 同形異音語表の表層。前後が漢字の出現（「平仮名」の「仮名」など）は複合語として除く | 聞く（候補の読みから選ばせ、候補外は採用しない） |
+| `numeric_unit` | 数字＋助数詞（一日・十分・一月・何分 など） | 同上 |
+| `rare_kanji` | 常用漢字表外の字を含む漢字列 | probe（エンジンの読み）が使える実行だけ。それ以外は聞かない |
+| `ruby` | ルビの付いた表層のルビ無しの再出現 | 聞かない。ルビの読みを回答ストアへ記録し、`dict review` で承認するまで適用しない |
+
+同形異音語表の確定規則（例: 「四月一日」の「一日」は「ついたち」）は組み込み辞書として適用し、
+利用者の辞書・ルビ・明示修正が同じ範囲にあればそちらを優先する。問い合わせ候補が
+`pronunciation.max_targets` を超えたら explicit > engine_mismatch > homograph > numeric_unit >
+rare_kanji > latin の順に残し、切った件数を `READING_TARGETS_TRUNCATED` として残す。
+
+同梱資源は `scripts/build_reading_resources.py` が生成する（入力は `data/external/`、コミットしない）。
+
+- `joyo_kanji.txt`: 常用漢字表（平成22年内閣告示第2号）の 2,136 字。告示の PDF と照合済み。
+  告示が同字と認める「叱」と、通用字形の「填」「剥」「頬」も常用として扱う。
+- `homographs.yaml`: 表層の一覧は「大規模振り仮名注釈付きコーパスを用いた同形異音語の読み分類」
+  （言語処理学会第28回年次大会, 2022, CC BY 4.0）の付録。候補の読みは人が付け、国立国会図書館の
+  振り仮名注釈コーパス（青空文庫コーパス）での出現数を `corpus_counts` に記録した。
 
 ## 構造と話者
 

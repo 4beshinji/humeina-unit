@@ -30,7 +30,19 @@ class TargetReason(StrEnum):
     NUMERIC_UNIT = "numeric_unit"  # 数字＋助数詞・単位で、規則で決まらない
     RARE_KANJI = "rare_kanji"  # 常用漢字外を含む漢字列
     ENGINE_MISMATCH = "engine_mismatch"  # エンジンの読みが確定済みの読みと食い違う
+    RUBY = "ruby"  # ルビの付いた表層がルビ無しで再出現した（LLM には聞かず、確認対象にする）
 
+
+#: 問い合わせ対象を上限で切るときの優先順（小さいほど優先。§5）。
+REASON_PRIORITY = {
+    TargetReason.EXPLICIT: 0,
+    TargetReason.ENGINE_MISMATCH: 1,
+    TargetReason.HOMOGRAPH: 2,
+    TargetReason.NUMERIC_UNIT: 3,
+    TargetReason.RARE_KANJI: 4,
+    TargetReason.LATIN: 5,
+    TargetReason.RUBY: 6,
+}
 
 #: 出現ごとに読みが変わり得る理由。これらを含む target は occurrence scope になる。
 OCCURRENCE_REASONS = frozenset(
@@ -151,6 +163,7 @@ class ReadingAnswer:
 __all__ = [
     "KEY_CONTEXT_CHARS",
     "OCCURRENCE_REASONS",
+    "REASON_PRIORITY",
     "AnswerStatus",
     "ReadingAnswer",
     "ReadingTarget",

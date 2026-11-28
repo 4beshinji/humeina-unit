@@ -12,11 +12,17 @@ from typing import TYPE_CHECKING
 
 from ..adapters.persistence.pronunciation import PronunciationDictionary
 from ..adapters.pronunciation import (
+    ChainedDictionary,
     ExplicitTargetDetector,
+    HomographDetector,
+    HomographRuleDictionary,
     LatinTargetDetector,
     LLMReadingProposer,
+    RareKanjiDetector,
+    RubyPropagationDetector,
 )
 from ..adapters.pronunciation.answer_store import SQLiteAnswerStore
+from ..adapters.pronunciation.lexicon import packaged_homographs, packaged_joyo
 from ..application.expression import ExpressionService
 from ..application.pronunciation import PronunciationService
 from ..core.models import PlanWarning
@@ -137,7 +143,15 @@ class NLPAnalyzer:
         読みを決め、問い合わせ候補が残ったことを plan warning にする。
         """
         settings = self.speech_settings.pronunciation
-        detectors = {"explicit": ExplicitTargetDetector, "latin": LatinTargetDetector}
+        lexicon = packaged_homographs()  # 壊れた同梱資源はここで ReadingResourceError
+        detectors = {
+            "explicit": ExplicitTargetDetector,
+            "latin": LatinTargetDetector,
+            "homograph": lambda: HomographDetector(lexicon, kind="homograph"),
+            "numeric_unit": lambda: HomographDetector(lexicon, kind="numeric_unit"),
+            "rare_kanji": lambda: RareKanjiDetector(packaged_joyo()),
+            "ruby": RubyPropagationDetector,
+        }
         proposer = LLMReadingProposer(mount) if mount is not None else None
         budget = ProposalBudget(
             (
@@ -149,13 +163,16 @@ class NLPAnalyzer:
         )
         return PronunciationService(
             processor=self._processor,
-            dictionary=self._dictionary,
+            # 同形異音語の確定規則は組み込み辞書として、利用者の辞書の後に適用する。
+            dictionary=ChainedDictionary(self._dictionary, HomographRuleDictionary(lexicon)),
             detectors=[detectors[name]() for name in dict.fromkeys(settings.detect)],
             proposer=proposer,
             budget=budget,
             store=SQLiteAnswerStore(settings.resolved_store_dir() / "answers.sqlite3"),
             apply_unconfirmed=settings.apply_unconfirmed,
             proposer_expected=settings.llm != "off",
+            max_targets=settings.max_targets,
+            ruby_readings=RubyPropagationDetector.ruby_readings,
         )
 
     @property
