@@ -56,8 +56,9 @@ uv run yomiage serve                        # 既定 127.0.0.1:8030
   `cli.py` は `interfaces/cli/` への互換 facade。
 - **発話境界の共有（ADR-0002）**: Reader / Batch / API / SDK はすべて `core.plan.UtterancePlan` に変換し、
   `application.synthesis.SynthesisService` を通して合成する。新しい合成経路を個別に作らない。
-- **LLM**: `llm/` が provider 非依存のサービス（llama.cpp が標準、OpenCode Go / Gemini は opt-in、
-  Ollama は rollback 用互換のみ）。`nlp/scene_analyzer.py` などはこれを経由する。
+- **LLM**: `llm/` が provider 非依存のサービス（既定はクラウドの OpenCode Go。ローカル llama.cpp は
+  `YOMIAGE_LOCAL_LLM_ENABLED=true` と `YOMIAGE_LLM_PROVIDER=local` で明示的に有効化、Gemini は
+  明示 fallback、Ollama は rollback 用互換のみ）。`nlp/scene_analyzer.py` などはこれを経由する。
 - **Batch 成果物**: `output/works/{work_id}/plans/{plan_id}.json` と
   `runs/{run_id}/{manifest.json,artifact-manifest.json,*.wav}`。書き込みは `utils/atomic_io.py` で atomic に
   publish/verify し、欠損があれば concat を拒否（`allow_partial` 明示時のみ partial、partial では動画を作らない）。
