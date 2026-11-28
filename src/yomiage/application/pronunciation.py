@@ -1,0 +1,211 @@
+"""読み補正（Pronunciation）の use case（ADR-0004 §4.1）。
+
+原文から合成用の読みを決める。ルビ・静的読み・確認済み辞書を決定的に適用し、検出器が挙げた
+未確定の箇所だけを proposer（LLM など）に問い合わせる。話者・感情（Expression）と LLM 接続の
+詳細は扱わない。全入口（Reader / Batch / API / SDK）は ``NLPAnalyzer.analyze_for_plan`` から
+``resolve`` を通る。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import MutableMapping, Sequence
+from dataclasses import dataclass
+
+from loguru import logger
+
+from ..core.identity import fingerprint
+from ..core.models import PlanWarning
+from ..core.pronunciation import ReadingTarget
+from ..core.text import STATIC_READINGS, ReadingSpan, TextDocument
+from ..ports.llm import StructuredLLM
+from ..ports.pronunciation import (
+    AnswerRecorder,
+    DocumentProcessor,
+    PronunciationContext,
+    ProposalBudget,
+    ReadingDetector,
+    ReadingDictionary,
+    ReadingProposer,
+)
+
+READING_PROPOSAL_INCOMPLETE = "READING_PROPOSAL_INCOMPLETE"
+
+
+@dataclass(frozen=True, slots=True)
+class PronunciationResult:
+    """読みを確定した文書と、未解決などの警告。"""
+
+    document: TextDocument
+    warnings: tuple[PlanWarning, ...] = ()
+
+
+class PronunciationService:
+    """辞書・規則・提案器を組み合わせて文書の読みを確定する。"""
+
+    def __init__(
+        self,
+        *,
+        processor: DocumentProcessor,
+        dictionary: ReadingDictionary,
+        detectors: Sequence[ReadingDetector] = (),
+        proposer: ReadingProposer | None = None,
+        budget: ProposalBudget | None = None,
+        recorder: AnswerRecorder | None = None,
+    ) -> None:
+        self.processor = processor
+        self.dictionary = dictionary
+        self.detectors = tuple(detectors)
+        self.proposer = proposer
+        self.budget = budget or ProposalBudget()
+        self.recorder = recorder
+
+    def identity(self) -> dict:
+        """plan identity に入れる、読み補正の設定と proposer の識別情報。"""
+
+        return {
+            "detectors": [str(detector.reason) for detector in self.detectors],
+            "proposer": self.proposer.identity() if self.proposer is not None else None,
+        }
+
+    def targets(self, document: TextDocument) -> list[ReadingTarget]:
+        """検出器の結果を範囲ごとに統合し、既に読みが付いた範囲を除く。"""
+
+        by_range: dict[tuple[int, int], ReadingTarget] = {}
+        for detector in self.detectors:
+            for target in detector.detect(document):
+                span = (target.start, target.end)
+                by_range[span] = by_range[span].merged(target) if span in by_range else target
+        return [
+            target
+            for target in by_range.values()
+            if not any(
+                target.start < reading.end and reading.start < target.end
+                for reading in document.readings
+            )
+        ]
+
+    async def resolve(
+        self,
+        text: str | TextDocument,
+        context: PronunciationContext | None = None,
+    ) -> PronunciationResult:
+        """原文から読みを確定する。proposer が失敗しても辞書・規則の結果で完了する。"""
+
+        del context  # BND-005（回答ストア）・BND-006（probe）で使う
+        document = self.dictionary.apply(self.processor.process_document(text))
+        if self.proposer is None:
+            return PronunciationResult(document)
+        targets = self.targets(document)
+        if not targets:
+            return PronunciationResult(document)
+        outcome = await self.proposer.propose(document, targets, budget=self.budget)
+        if self.recorder is not None and outcome.answers:
+            self.recorder.record(document, targets, outcome.answers)
+        resolved = {a.target_key: a.reading for a in outcome.answers if a.status == "resolved"}
+        spans = [
+            ReadingSpan(
+                target.start,
+                target.end,
+                target.surface,
+                resolved[target.key],
+                "llm",
+                "occurrence",
+                "proposal:" + fingerprint((target.start, target.end, resolved[target.key])),
+                "1",
+            )
+            for target in targets
+            if target.key in resolved
+        ]
+        document = document.with_readings(spans)
+        warnings: tuple[PlanWarning, ...] = ()
+        if outcome.unresolved:
+            warnings = (
+                PlanWarning(
+                    code=READING_PROPOSAL_INCOMPLETE,
+                    message=(
+                        f"{len(set(outcome.unresolved))} reading target(s) were left unresolved "
+                        "because a proposal request failed or exceeded its budget"
+                    ),
+                ),
+            )
+        return PronunciationResult(document, warnings)
+
+
+# --- 英字語句のかな化（旧 LLMBackend.romanize*） -------------------------------------------
+
+_ROMAN_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9.+#_/-]*")
+_ROMANIZE_SCHEMA = {
+    "type": "array",
+    "items": {
+        "type": "object",
+        "properties": {"id": {"type": "integer"}, "reading": {"type": "string"}},
+        "required": ["id", "reading"],
+    },
+}
+
+
+async def romanize_texts(
+    llm: StructuredLLM | None,
+    texts: Sequence[str],
+    *,
+    memo: MutableMapping[str, str] | None = None,
+    task: str = "romanization",
+) -> list[str]:
+    """文中の英字語句をかなへ置き換える。未知語だけを重複排除して 1 要求で問い合わせる。
+
+    ``memo`` は語句ごとの読みを呼び出しをまたいで保持する。LLM が無い・失敗した場合は
+    静的読みと ``memo`` だけで置換し、残りの英字はそのまま返す。
+    """
+
+    texts = list(texts)
+    if not texts:
+        return []
+    memo = memo if memo is not None else {}
+    terms = list(dict.fromkeys(term for text in texts for term in _ROMAN_TOKEN.findall(text)))
+    readings = dict(STATIC_READINGS)
+    readings.update({term: memo[term] for term in terms if term in memo})
+    unknown = [term for term in terms if term not in readings]
+    if unknown and llm is not None:
+        items = [{"id": index, "term": term} for index, term in enumerate(unknown)]
+        prompt = (
+            "次の英字語句を日本語音声読み上げ用のカタカナへ変換してください。"
+            "固有名詞は一般的な日本語読みを使い、JSON配列のみ返してください。\n"
+            + json.dumps(items, ensure_ascii=False)
+            + '\n形式: [{"id": 0, "reading": "..."}]'
+        )
+        try:
+            result = await llm.generate_json(
+                prompt,
+                system="あなたは日本語の読み仮名変換器です。",
+                temperature=0.1,
+                task=task,
+                json_schema=_ROMANIZE_SCHEMA,
+                max_tokens=max(128, len(unknown) * 24),
+            )
+        except Exception as exc:
+            logger.warning(f"Romanization batch failed: {type(exc).__name__}")
+            result = []
+        for item in result if isinstance(result, list) else ():
+            if not isinstance(item, dict):
+                continue
+            index, reading = item.get("id"), item.get("reading")
+            if isinstance(index, int) and 0 <= index < len(unknown) and isinstance(reading, str):
+                readings[unknown[index]] = memo[unknown[index]] = reading
+    # 長い語句を先に置換し、部分一致による破損を避ける。
+    ordered = sorted(readings.items(), key=lambda item: len(item[0]), reverse=True)
+    converted: list[str] = []
+    for text in texts:
+        for term, reading in ordered:
+            text = re.sub(rf"(?<![A-Za-z0-9]){re.escape(term)}(?![A-Za-z0-9])", reading, text)
+        converted.append(text)
+    return converted
+
+
+__all__ = [
+    "READING_PROPOSAL_INCOMPLETE",
+    "PronunciationResult",
+    "PronunciationService",
+    "romanize_texts",
+]

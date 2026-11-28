@@ -51,10 +51,13 @@ src/yomiage/
 │   ├── exceptions.py, hooks.py, metrics.py, profile_resolver.py
 ├── application/             # use cases
 │   ├── health.py, jobs.py, planning.py, synthesis.py
+│   ├── pronunciation.py, expression.py   # 読み補正（主）と演出（従）、ADR-0004
 ├── core/                     # domain models and migration serializers
-│   ├── identity.py, jobs.py, migration.py, models.py, plan.py
+│   ├── identity.py, jobs.py, migration.py, models.py, plan.py, pronunciation.py
 ├── ports/                    # provider/source/repository/artifact/LLM contracts
-│   ├── artifacts.py, llm.py, repositories.py, sources.py, tts.py
+│   ├── artifacts.py, expression.py, llm.py, pronunciation.py, repositories.py
+│   ├── sources.py, tts.py
+├── adapters/pronunciation/   # 検出器・LLM 読み提案・旧提案 YAML recorder
 ├── interfaces/cli/            # command modules
 │   ├── batch.py, common.py, composition.py, news.py, reader.py
 │   ├── server.py, slack.py, studio.py, tuning.py
@@ -68,7 +71,6 @@ src/yomiage/
 │   ├── speaker.py, splitter.py, text_processor.py
 ├── llm/                      # LLM Mount: ports.llm.StructuredLLM の実装（task 非依存）
 │   ├── models.py, protocols.py, service.py, budgeting.py, cache.py, catalog.py, json.py
-│   ├── _compat.py            # romanize* の一時隔離（BND-003 で読み補正側へ移設）
 │   └── transports/           # Chat Completions / Responses / Messages / legacy adapters
 ├── reader/                   # realtime engine and local persistence
 │   ├── engine.py, bookmark.py, character_db.py, param_mapper.py, playback.py

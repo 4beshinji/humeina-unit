@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from ..ports.llm import unwrap_llm
 from ..ports.tts import ProviderCapabilities, ProviderHealth, ProviderOutputMode
 
 CHECK_NAMES = ("provider", "llm", "ffmpeg", "storage", "sqlite")
@@ -386,7 +387,7 @@ class HealthChecker:
         if self.engine is not None:
             analyzer = getattr(self.engine, "scene_analyzer", None)
             if analyzer is not None and not _is_mock(analyzer):
-                backend = getattr(analyzer, "_backend", None)
+                backend = unwrap_llm(getattr(analyzer, "llm", None))
                 if backend is not None and not _is_mock(backend):
                     return backend
                 backend = getattr(analyzer, "ollama", None)

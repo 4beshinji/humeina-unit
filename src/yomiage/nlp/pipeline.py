@@ -11,12 +11,21 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ..adapters.persistence.pronunciation import PronunciationDictionary
+from ..adapters.pronunciation import (
+    ExplicitTargetDetector,
+    LatinTargetDetector,
+    LegacyProposalFile,
+    LLMReadingProposer,
+)
+from ..application.expression import ExpressionService
+from ..application.pronunciation import PronunciationService
+from ..core.models import PlanWarning
 from ..core.text import TextDocument
 from ..llm.budgeting import TokenBudget
 from ..ports.llm import StructuredLLM
+from ..ports.pronunciation import PronunciationContext, ProposalBudget
 from ..settings import AnalysisSettings
 from .classifier import SegmentType, TextClassifier
-from .pronunciation import propose_readings
 from .scene_analyzer import AnalyzedSegment, SceneAnalyzer
 from .speaker import SpeakerExtractor
 from .splitter import Chunk, TextSplitter
@@ -38,9 +47,15 @@ class ChunkAnalysis:
 class PlanAnalysis(list[AnalyzedSegment]):
     """同時実行でも結果と入力文書の対応を失わない解析結果。"""
 
-    def __init__(self, segments, document: TextDocument):
+    def __init__(
+        self,
+        segments,
+        document: TextDocument,
+        warnings: tuple[PlanWarning, ...] = (),
+    ):
         super().__init__(segments)
         self.document = document
+        self.warnings = tuple(warnings)
 
 
 class NLPAnalyzer:
@@ -63,6 +78,8 @@ class NLPAnalyzer:
         scene_analyzer: SceneAnalyzer | None = None,
         math_dict_path: Path | None = None,
         analysis_settings: AnalysisSettings | None = None,
+        pronunciation: PronunciationService | None = None,
+        expression: ExpressionService | None = None,
     ):
         self.settings = analysis_settings or AnalysisSettings(
             llm_policy="full" if (llm is not None or scene_analyzer is not None) else "off"
@@ -97,6 +114,48 @@ class NLPAnalyzer:
                     max_requests=self.settings.max_requests,
                 )
 
+        self.pronunciation = pronunciation or self._default_pronunciation(llm)
+        self.expression = expression or ExpressionService(
+            classifier=self._classifier,
+            speaker_extractor=self._speaker_extractor,
+            analyst=self._scene_analyzer,
+            policy=self.settings.llm_policy,
+        )
+        if expression is not None:
+            self._scene_analyzer = expression.analyst
+
+    def _default_pronunciation(self, llm: LLMBackend | None) -> PronunciationService:
+        """旧 ``analysis.*`` 設定から読み補正を組む（BND-002 で ``pronunciation.*`` へ移す）。
+
+        読みの LLM 提案は SceneAnalyzer の有無に依存しない。LLM は明示の ``llm``、無ければ
+        注入された SceneAnalyzer の LLM を使い、``llm_policy: off`` なら使わない。
+        """
+        settings = self.settings
+        mount = None
+        if settings.llm_policy != "off":
+            mount = llm if llm is not None else getattr(self._scene_analyzer, "llm", None)
+        detectors = [ExplicitTargetDetector()]
+        if settings.suggest_readings:
+            detectors.append(LatinTargetDetector())
+        return PronunciationService(
+            processor=self._processor,
+            dictionary=self._dictionary,
+            detectors=detectors,
+            proposer=LLMReadingProposer(mount) if mount is not None else None,
+            budget=ProposalBudget(
+                TokenBudget(
+                    settings.context_tokens, settings.context_safety_ratio, settings.max_items
+                ),
+                max_output_tokens=settings.max_output_tokens,
+                max_requests=settings.max_requests,
+            ),
+            recorder=(
+                LegacyProposalFile(settings.reading_proposals)
+                if settings.reading_proposals
+                else None
+            ),
+        )
+
     @property
     def scene_analyzer(self) -> SceneAnalyzer | None:
         """使用している SceneAnalyzer を返す."""
@@ -104,8 +163,11 @@ class NLPAnalyzer:
 
     @property
     def llm(self) -> StructuredLLM | None:
-        """解析に使う LLM Mount。未装備なら ``None``（BND-003 で SceneAnalyzer から独立させる）."""
-        return self._scene_analyzer.llm if self._scene_analyzer is not None else None
+        """解析に使う LLM Mount（演出、無ければ読み補正の LLM）。未装備なら ``None``."""
+        if self.expression.llm is not None:
+            return self.expression.llm
+        mount = getattr(self.pronunciation.proposer, "llm", None)
+        return mount if isinstance(mount, StructuredLLM) else None
 
     @classmethod
     def rule_based(
@@ -199,6 +261,7 @@ class NLPAnalyzer:
         *,
         known_characters: list[str] | None = None,
         character_db: CharacterDB | None = None,
+        pronunciation_context: PronunciationContext | None = None,
     ) -> list[AnalyzedSegment]:
         """原文・辞書・構造を先に確定し、方針に応じて必要な対象だけを窓分析する。
 
@@ -207,60 +270,14 @@ class NLPAnalyzer:
 
         if not isinstance(text, (str, TextDocument)):
             raise TypeError("text must be a string or TextDocument")
-        document = self._dictionary.apply(self._processor.process_document(text))
-        if self._scene_analyzer is not None:
-            document = await propose_readings(document, self._scene_analyzer.llm, self.settings)
+        resolved = await self.pronunciation.resolve(text, pronunciation_context)
+        document = resolved.document
         if not document.text:
-            return PlanAnalysis([], document)
-        segments = self._classifier.classify(document.text)
-        segments = self._speaker_extractor.extract(segments, known_characters)
-        for seg in segments:
-            if seg.type == SegmentType.SCENE_BREAK:
-                continue
-            a, b = seg.metadata["normalized_start"], seg.metadata["normalized_end"]
-            seg.metadata.update(
-                text_content=document.slice(a, b),
-                source_ref={
-                    "start": document.source_map[a][0],
-                    "end": document.source_map[b - 1][1],
-                },
-            )
-        analyzed = [
-            AnalyzedSegment.from_segment(seg, speaker=seg.metadata.get("speaker"))
-            for seg in segments
-        ]
-        if self._scene_analyzer is not None:
-            selected = [
-                seg
-                for seg in segments
-                if seg.type != SegmentType.SCENE_BREAK
-                and (
-                    self.settings.llm_policy == "full"
-                    or (
-                        seg.type in {SegmentType.DIALOGUE, SegmentType.THOUGHT}
-                        and not seg.metadata.get("speaker")
-                    )
-                )
-            ]
-            if selected:
-                if self.settings.llm_policy == "selective":
-                    for seg in selected:
-                        before = segments[seg.index - 1].text[-200:] if seg.index else ""
-                        after = (
-                            segments[seg.index + 1].text[:200]
-                            if seg.index + 1 < len(segments)
-                            else ""
-                        )
-                        seg.metadata["analysis_context"] = before + "\n" + after
-                updates = await self._scene_analyzer.analyze_batch(
-                    selected,
-                    known_characters=known_characters,
-                )
-                by_id = {seg.index: seg for seg in updates}
-                analyzed = [by_id.get(seg.index, seg) for seg in analyzed]
+            return PlanAnalysis([], document, resolved.warnings)
+        analyzed = await self.expression.analyze(document, known_characters=known_characters)
         if character_db is not None:
             self._update_character_db(character_db, analyzed)
-        return PlanAnalysis(analyzed, document)
+        return PlanAnalysis(analyzed, document, resolved.warnings)
 
     # Descriptive aliases keep the migration boundary discoverable to callers that do not know
     # whether the input is a Reader chunk stream or a plan-level analysis.

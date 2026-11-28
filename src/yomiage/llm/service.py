@@ -12,7 +12,6 @@ from typing import Any, AsyncIterator, Iterable
 from loguru import logger
 
 from ..ports.llm import TokenBudget
-from ._compat import romanize_many_structured
 from .budgeting import estimate_tokens
 from .cache import LLMCache
 from .json import extract_json
@@ -278,14 +277,6 @@ class LLMService(LLMBackend):
                 "LLM JSON does not match the requested schema",
             )
         return parsed
-
-    async def romanize_many(self, texts: list[str]) -> list[str]:
-        """未知英字語句だけを重複排除し、一回の構造化要求で変換する（BND-003 で移設）。"""
-
-        return await romanize_many_structured(self, texts)
-
-    async def romanize(self, text: str) -> str:
-        return (await self.romanize_many([text]))[0]
 
     async def is_available(self) -> bool:
         """Provider healthをTTL cacheし、feature側のprobe乱発を防ぐ。"""

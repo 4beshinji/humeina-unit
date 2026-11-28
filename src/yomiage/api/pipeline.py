@@ -16,6 +16,7 @@ from ..core.models import VoiceIntent
 from ..core.text import TextDocument
 from ..nlp.llm_backend import create_llm_backend
 from ..nlp.pipeline import NLPAnalyzer
+from ..ports.llm import unwrap_llm
 from ..reader.character_db import CharacterDB
 from ..reader.param_mapper import ParamMapper
 from ..tts.base import TTSParams
@@ -217,8 +218,7 @@ class Pipeline:
         """内部で生成したSDK service/providerを解放する。"""
 
         await self._bridge.close()
-        scene = self._analyzer.scene_analyzer
-        close = getattr(scene._backend, "close", None) if scene else None
+        close = getattr(unwrap_llm(self._analyzer.llm), "close", None)
         if callable(close):
             await close()
 

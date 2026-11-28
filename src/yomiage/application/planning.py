@@ -571,6 +571,9 @@ class UtterancePlanner:
                 config_fingerprint=core_identity.fingerprint(semantic, length=None),
                 plan_id=kwargs.get("plan_id") or "plan_" + core_identity.fingerprint(semantic),
             )
+        for warning in getattr(analyzed, "warnings", ()):
+            if isinstance(warning, PlanWarning) and warning not in plan.warnings:
+                plan = plan.with_warning(warning)
         scene_analyzer = getattr(analyzer, "scene_analyzer", None)
         fallback_used = fallback_used or bool(getattr(scene_analyzer, "fallback_used", False))
         if fallback_used and not any(item.code == "NLP_FALLBACK" for item in plan.warnings):

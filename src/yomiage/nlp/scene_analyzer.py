@@ -8,7 +8,7 @@ from loguru import logger
 
 from ..llm import LLMError, LLMErrorCategory
 from ..llm.budgeting import TokenBudget, estimate_tokens
-from ..ports.llm import StructuredLLM, as_structured_llm, unwrap_llm
+from ..ports.llm import StructuredLLM, as_structured_llm
 from .classifier import SegmentType, TextSegment
 
 ANALYSIS_SYSTEM_PROMPT = """\
@@ -88,11 +88,6 @@ class SceneAnalyzer:
     def llm(self) -> StructuredLLM:
         """注入された LLM Mount。"""
         return self._llm
-
-    @property
-    def _backend(self):
-        """BND-003 で削除する旧参照。新コードは ``llm`` を使う。"""
-        return unwrap_llm(self._llm)
 
     @property
     def fallback_used(self) -> bool:

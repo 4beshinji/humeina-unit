@@ -291,16 +291,36 @@ BOUNDARY_RULES = (
         ("yomiage.nlp", "yomiage.core.text", "yomiage.adapters.pronunciation"),
     ),
     BoundaryRule("application-uses-llm-port", ("application",), ("yomiage.llm",)),
-)
-
-BOUNDARY_EXCEPTIONS = (
-    BoundaryException(
-        "src/yomiage/llm/_compat.py",
-        "yomiage.core.text",
-        "BND-003",
-        "romanize* が STATIC_READINGS を使う。PronunciationService へ移すまで隔離する",
+    BoundaryRule(
+        "pronunciation-does-not-know-expression",
+        (
+            "application/pronunciation",
+            "ports/pronunciation",
+            "core/pronunciation",
+            "adapters/pronunciation",
+        ),
+        (
+            "yomiage.nlp.scene_analyzer",
+            "yomiage.nlp.speaker",
+            "yomiage.application.voice_parameters",
+            "yomiage.application.expression",
+            "yomiage.ports.expression",
+        ),
+    ),
+    BoundaryRule(
+        "expression-does-not-know-pronunciation",
+        ("application/expression", "ports/expression"),
+        (
+            "yomiage.adapters.pronunciation",
+            "yomiage.nlp.pronunciation",
+            "yomiage.application.pronunciation",
+            "yomiage.ports.pronunciation",
+        ),
     ),
 )
+
+# 移行中だけ許容する例外。空でない間は所有タスクの完了条件に含める。
+BOUNDARY_EXCEPTIONS: tuple[BoundaryException, ...] = ()
 
 
 def _matches_prefix(module: str, prefix: str) -> bool:
@@ -355,6 +375,13 @@ def test_pronunciation_expression_llm_boundaries():
         if not any(_exception_matches(e, violation) for e in BOUNDARY_EXCEPTIONS)
     ]
     assert not undeclared, "\n".join(undeclared)
+
+
+def test_boundary_rules_cover_existing_modules():
+    """規則の対象パスが実在する（パスの綴り違いで検査が空振りしない）."""
+
+    for rule in BOUNDARY_RULES:
+        assert _boundary_files(SOURCE_ROOT, rule.sources), rule.name
 
 
 def test_boundary_exceptions_are_owned_and_not_stale():

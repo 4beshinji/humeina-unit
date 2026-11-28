@@ -23,6 +23,7 @@ from ..nlp.scene_analyzer import AnalyzedSegment, SceneAnalyzer
 from ..nlp.speaker import SpeakerExtractor
 from ..nlp.splitter import Chunk, TextSplitter
 from ..nlp.text_processor import TextProcessor
+from ..ports.llm import unwrap_llm
 from ..ports.sources import URLPolicy
 from ..runtime_paths import data_dir as default_data_dir
 from ..runtime_paths import output_dir as default_output_dir
@@ -82,7 +83,7 @@ class ReadingEngine:
         )
         self.speaker_extractor = speaker_extractor or SpeakerExtractor()
         self.scene_analyzer = scene_analyzer
-        self.llm = scene_analyzer._backend if scene_analyzer is not None else None
+        self.llm = unwrap_llm(scene_analyzer.llm) if scene_analyzer is not None else None
         self._owns_llm = False
         self.param_mapper = param_mapper or ParamMapper.from_config_file()
         self.data_dir = Path(data_dir or default_data_dir()).expanduser().resolve()

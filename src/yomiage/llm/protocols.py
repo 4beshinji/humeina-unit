@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+import warnings
 from abc import ABC, abstractmethod
 from contextlib import asynccontextmanager
 from enum import StrEnum
 from typing import AsyncIterator
 
 from ..ports.llm import TokenBudget
-from ._compat import romanize_with_generate
 from .json import extract_json
 from .models import LLMRequest, LLMResponse
 
@@ -107,14 +107,24 @@ class LLMBackend(ABC):
         return TokenBudget(max_items=max_items)
 
     async def romanize(self, text: str) -> str:
-        """英字語句を読み仮名へ変換する（BND-003 で読み補正側へ移設）。"""
+        """Deprecated: ``application.pronunciation.romanize_texts`` を使う（BND-008 で削除）。"""
 
-        return await romanize_with_generate(self, text)
+        return (await self.romanize_many([text]))[0]
 
     async def romanize_many(self, texts: list[str]) -> list[str]:
-        """複数文を集約してローマ字化する既定実装。"""
+        """Deprecated: ``application.pronunciation.romanize_texts`` を使う（BND-008 で削除）。"""
 
-        return [await self.romanize(text) for text in texts]
+        warnings.warn(
+            "LLMBackend.romanize* is deprecated; use "
+            "yomiage.application.pronunciation.romanize_texts",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        # 接続層は読み補正の知識を持たない。互換のためだけに呼び出し時に委譲する。
+        from ..application.pronunciation import romanize_texts
+
+        memo = self.__dict__.setdefault("_romanize_memo", {})
+        return await romanize_texts(self, texts, memo=memo)
 
     async def close(self) -> None:
         """所有資源を閉じる。"""

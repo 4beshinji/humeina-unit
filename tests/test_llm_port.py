@@ -86,8 +86,7 @@ async def test_json_only_backend_is_wrapped_with_neutral_defaults():
     async with llm.ensure_job_scope("job"):
         assert await llm.generate_json("p", task="scene_analysis") == []
     assert raw.tasks == ["scene_analysis"]
-    # 旧 ``_backend`` は BND-003 まで元の backend を返す。
-    assert SceneAnalyzer(raw)._backend is raw
+    assert unwrap_llm(SceneAnalyzer(raw).llm) is raw
 
 
 def test_context_budget_uses_the_smallest_route_candidate():

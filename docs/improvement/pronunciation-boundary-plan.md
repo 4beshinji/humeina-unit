@@ -3,7 +3,7 @@
 - **状態**: Proposed（2026-11-29 初版、同日レビューを反映して改訂）
 - **関連 ADR**: [ADR-0004](../adr/ADR-0004-pronunciation-expression-llm-boundaries.md)
 - **前提文書**: [speech-quality-refactoring-plan.md](speech-quality-refactoring-plan.md)（SQ-001〜007 の契約を引き継ぐ）
-- **進捗**: BND-001 は作業ツリーで実装済み（未コミット）。それ以外は未着手。
+- **進捗**: BND-001・BND-003 は実装済み（ブランチ `bnd/pronunciation-boundaries`）。それ以外は未着手。
 
 ## 0. 目的と設計原則
 
@@ -90,7 +90,7 @@ Pronunciation へ移し、接続層からは削除する（移行期間は depre
 ### 2.4 依存規則（`tests/test_architecture.py`）
 
 - `llm/**` は `nlp/**`, `core.text`, `adapters.pronunciation` を import しない（BND-001 で検査済み。
-  `llm/_compat.py` → `core.text` だけ `BOUNDARY_EXCEPTIONS` に所有 BND-003 で残る）。
+  BND-003 で `llm/_compat.py` を削除し、`BOUNDARY_EXCEPTIONS` は空）。
 - `application/**` は具象 `LLMService` を import せず `ports.llm.StructuredLLM` に依存する（同上）。
 - `application/pronunciation*`, `ports/pronunciation.py`, `adapters/pronunciation/**` は
   `nlp.scene_analyzer`, `nlp.speaker`, `application.voice_parameters` を import しない（BND-003）。
@@ -488,8 +488,8 @@ cache / job 予算 / identity はそのまま使える。
 
 ### 7.4 `romanize*`
 
-`LLMBackend.romanize` / `romanize_many` は `PronunciationService.romanize_text()` へ委譲する
-deprecated shim を 1 リリース残し、`news/scheduler.py` は新 API へ移す（BND-003）。
+`LLMBackend.romanize` / `romanize_many` は `application.pronunciation.romanize_texts()` へ委譲する
+deprecated shim（`DeprecationWarning`）を 1 リリース残し、`news/scheduler.py` は新 API へ移す（BND-003 で実施）。
 
 ## 8. 設定
 
@@ -593,6 +593,23 @@ expression:
   追加。`BOUNDARY_EXCEPTIONS` が空になる。既存テストは全通過。
 - 失敗系: LLM が重複 ID・範囲不一致・非かなを返したとき採用しない（既存テストを移設）。
   LLM が途中で失敗しても残りの窓を処理し、未解決が warning に載る。
+- 実装上の決定（後続タスクが前提にするもの）:
+  - `ReadingProposer.propose` は回答列ではなく `ProposalOutcome(answers, unresolved, requests)` を返す。
+    失敗・予算超過・無効行で読みが決まらなかった key を `unresolved` に入れ、
+    `PronunciationService` が plan warning `READING_PROPOSAL_INCOMPLETE`（件数のみ、本文なし）にする。
+  - 同じ再利用キーの target は 1 行にまとめて問い合わせ、回答をすべての出現に適用する（英字の
+    surface 集約は BND-003 から有効。`suggest_readings` が既定 off なので既定挙動は不変）。
+  - `PronunciationService` は `DocumentProcessor` / `ReadingDictionary` / `ReadingDetector` /
+    `ReadingProposer` / `AnswerRecorder` の port だけに依存し、組み立ては `NLPAnalyzer` が行う。
+    旧 `analysis.reading_proposals` への書き出しは `adapters/pronunciation/legacy_yaml.py` に隔離
+    （BND-002 で廃止）。検出器は `explicit` と `latin` だけ（他は BND-004）。
+  - `UtteranceAnalyst`（`ports/expression.py`）は既存 `SceneAnalyzer.analyze_batch` の形をそのまま
+    契約にした。`ExpressionService(policy="off")` は analyst を持たない。
+  - `NLPAnalyzer(pronunciation=..., expression=...)` で両サービスを注入できる。`NLPAnalyzer.llm` は
+    演出、無ければ読み補正の LLM を返す（planning の job scope / identity 用）。
+  - romanize の正本は関数 `application.pronunciation.romanize_texts(llm, texts, memo=)`。
+    `LLMBackend` の shim は呼び出し時に遅延 import で委譲する（接続層の module 依存は増やさない）。
+    旧 `nlp/pronunciation.py` は削除。`ROMANIZE_SYSTEM_PROMPT` は旧 client 用に `nlp/llm_utils.py` へ戻した。
 
 ### BND-002: 設定の分割と旧設定変換（既定の挙動は変えない）
 - `PronunciationSettings` / `ExpressionSettings`、§8.2 の変換、`AnalysisSettings` 互換 view、

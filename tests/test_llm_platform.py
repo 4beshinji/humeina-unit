@@ -276,7 +276,10 @@ async def test_service_applies_provider_floor_then_route_runaway_cap() -> None:
     assert [request.max_output_tokens for request in transport.requests] == [2048, 4096]
 
 
-async def test_romanization_deduplicates_terms_into_one_request() -> None:
+async def test_romanize_shim_delegates_to_pronunciation_and_warns() -> None:
+    """旧 LLMBackend.romanize_many は読み補正側へ委譲する deprecated shim（本体は
+    tests/test_pronunciation_service.py）。"""
+
     transport = _FakeTransport(
         "local", text='[{"id": 0, "reading": "オープンエーアイ"}]'
     )
@@ -284,13 +287,17 @@ async def test_romanization_deduplicates_terms_into_one_request() -> None:
         {"local": transport}, routes={"default": {"provider": "local"}}
     )
     try:
-        converted = await service.romanize_many(
-            ["OpenAIを使う。", "OpenAIと連携する。"]
-        )
+        with pytest.warns(DeprecationWarning, match="romanize_texts"):
+            converted = await service.romanize_many(
+                ["OpenAIを使う。", "OpenAIと連携する。"]
+            )
+        with pytest.warns(DeprecationWarning):
+            again = await service.romanize("OpenAIの話。")
     finally:
         await service.close()
 
     assert converted == ["オープンエーアイを使う。", "オープンエーアイと連携する。"]
+    assert again == "オープンエーアイの話。"
     assert transport.calls == 1
 
 
