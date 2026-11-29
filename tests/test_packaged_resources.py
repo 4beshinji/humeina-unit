@@ -35,7 +35,7 @@ def test_default_profile_uses_cloud_llm_and_cpu_voicevox() -> None:
         route["provider"] for route in config["llm"]["routes"].values()
     } == {"opencode_go"}
     assert config["llm"]["fallback"]["order"] == ["opencode_go"]
-    assert config["llm"]["providers"]["opencode_go"]["min_output_tokens"] == 2048
+    assert config["llm"]["providers"]["opencode_go"]["min_output_tokens"] == 8192
     assert config["llm"]["providers"]["local"]["min_output_tokens"] == 512
     assert config["llm"]["routes"]["default"]["max_output_tokens"] == 16384
     assert config["llm"]["routes"]["urgency_scoring"]["max_output_tokens"] == 4096

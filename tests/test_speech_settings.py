@@ -98,13 +98,62 @@ async def test_user_yaml_analysis_wins_over_packaged_defaults(tmp_path):
     assert await _calls(speech) == [("romanization", 2)]
 
 
-async def test_config_without_analysis_keeps_production_requests():
-    """受入: analysis を書いていない設定でも、本番入力（明示範囲なし）の要求は変わらない。"""
+class Answering(Recorder):
+    """読み提案の各行に resolved で答える（2 回目に問い合わせが残らないことを見る）。"""
+
+    async def generate_json(self, prompt, **kwargs):
+        await super().generate_json(prompt, **kwargs)
+        import json
+
+        return [
+            {**{k: item[k] for k in ("id", "start", "end")}, "status": "resolved",
+             "reading": "おーぷんえーあい"}
+            for item in (json.loads(line) for line in prompt.splitlines()
+                         if line.startswith('{"id"'))
+        ]
+
+
+async def test_packaged_defaults_ask_readings_once_per_work_and_skip_scenes(tmp_path):
+    """受入（BND-011）: 既定設定の 1 作品 2 回目で読み提案と scene_analysis の要求が 0。"""
 
     speech = SpeechSettings.from_config(load_config())
-    assert speech.pronunciation.llm == "off" and speech.expression.policy == "full"
-    # 変更前の既定（llm_policy: full, suggest_readings: false）と同じ要求列。
-    assert await _calls(speech, targets=()) == ["scene_analysis", "scene_analysis"]
+    assert speech.pronunciation.llm == "propose" and speech.expression.policy == "off"
+    speech = speech.model_copy(
+        update={
+            "pronunciation": speech.pronunciation.model_copy(update={"store_dir": str(tmp_path)})
+        }
+    )
+    recorder = Answering()
+    for _ in range(2):
+        analyzer = NLPAnalyzer(llm=recorder, speech_settings=speech)
+        await UtterancePlanner(analyzer).from_text(TEXT, source="https://example.com/work/1")
+    assert recorder.calls == [("romanization", 1)]  # 1 回目の OpenAI だけ
+
+
+async def test_packaged_defaults_read_without_llm_credentials(monkeypatch, tmp_path):
+    """失敗系（BND-011）: 既定設定で LLM の資格情報が無くても読み上げの plan ができる。"""
+
+    from yomiage.llm.factory import create_llm_service
+    from yomiage.llm.models import LLMError, LLMErrorCategory
+    from yomiage.llm.transports.http import HTTPTransport
+
+    async def unauthorized(self, path, body):  # 鍵の無い要求に対する provider の応答（401）
+        raise LLMError(LLMErrorCategory.AUTHENTICATION, "HTTP 401", status=401)
+
+    monkeypatch.setattr(HTTPTransport, "_post", unauthorized)
+    monkeypatch.delenv("OPENCODE_GO_API_KEY", raising=False)
+    config = load_config()
+    config["llm"]["providers"]["opencode_go"]["api_key"] = ""
+    speech = SpeechSettings.from_config(config).model_copy(deep=True)
+    speech.pronunciation.store_dir = str(tmp_path)
+    mount = create_llm_service(config)
+    try:
+        analyzer = NLPAnalyzer(llm=mount, speech_settings=speech)
+        plan = await UtterancePlanner(analyzer).from_text(TEXT, source="https://example.com/w")
+    finally:
+        await mount.close()
+    assert plan.utterances
+    assert "READING_PROPOSAL_INCOMPLETE" in {w.code for w in plan.warnings}
 
 
 def test_new_keys_win_and_ignored_legacy_keys_are_reported(caplog):

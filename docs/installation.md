@@ -63,11 +63,13 @@ pip install -e ".[slack]"    # pip の場合
 
 ### OpenCode Go（標準クラウドLLM）
 
-`OPENCODE_GO_API_KEY`を環境変数へ設定します。標準モデルはQwen3.8 Flash（Messages API）です。
+`OPENCODE_GO_API_KEY`を環境変数へ設定します。標準モデルはDeepSeek V4.1 Flash
+（`deepseek-v4.1-flash`、Chat Completions API）です。OpenCode Go の Settings > Privacy で Regions に
+Global を選んでいないと DeepSeek 系は使えません（OpenCode Go の文書）。
 
 ```dotenv
 OPENCODE_GO_API_KEY=your-api-key
-OPENCODE_GO_MODEL=qwen3.8-flash
+OPENCODE_GO_MODEL=deepseek-v4.1-flash
 YOMIAGE_LLM_PROVIDER=opencode_go
 ```
 

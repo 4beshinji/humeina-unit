@@ -190,3 +190,22 @@ ADR-0004（BND-002）で、旧 `analysis` 節を読み補正 `pronunciation` と
   従来どおり常に置換する。従来の挙動に戻すには `pronunciation.probe: "off"` にする。
 - `probe` は plan identity に入るので、既存の plan は再解析時に新しい `plan_id` になる。
 - `yomiage dict sync --provider voicevox` を追加した（明示実行のみ）。
+
+## 既定値の変更（BND-011）
+
+配布設定の既定を次のように変えた（計画 §11.2 の実測による）。
+
+| 設定 | 旧既定 | 新既定 |
+|---|---|---|
+| `pronunciation.llm` | `off` | `propose`（辞書・規則で決まらない箇所だけを LLM に問い合わせ、作品ごとに記録して再問い合わせしない） |
+| `expression.policy` | `full` | `off`（話者・場面・感情の LLM 分析をしない。必要なら `selective` / `full` を明示する） |
+| `llm.providers.opencode_go.model` | `qwen3.8-flash` | `deepseek-v4.1-flash` |
+| `llm.providers.opencode_go.min_output_tokens` | 2048 | 8192 |
+
+- 旧挙動に戻すには `pronunciation.llm: "off"` と `expression.policy: full` を利用者設定に書く。
+  旧 `analysis.*` を書いた設定は従来どおり変換され、この変更の影響を受けない。
+- `deepseek-v4.1-flash` は OpenCode Go の Privacy 設定で Regions に Global を選ぶ必要がある。
+  `OPENCODE_GO_MODEL` で別のモデルを指定できる。
+- 2048 では推論（reasoning）が出力上限を使い切って本文が空になり、窓が失敗していた。
+- 既定の解析設定が変わるので、既存の plan は再解析時に新しい `plan_id` になる。LLM の資格情報が
+  無くても読み上げは規則だけで続く（plan warning `READING_PROPOSAL_INCOMPLETE`）。

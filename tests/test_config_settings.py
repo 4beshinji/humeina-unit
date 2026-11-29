@@ -66,7 +66,7 @@ def test_cloud_llm_is_default_and_local_llm_is_disabled() -> None:
     settings = Settings.from_dict(_voicevox_config())
 
     assert settings.llm.backend == "opencode_go"
-    assert settings.llm.model == "qwen3.8-flash"
+    assert settings.llm.model == "deepseek-v4.1-flash"
     assert settings.llm.summary_model is None
     assert settings.llm.providers["local"].type == "llama_cpp"
     assert settings.llm.providers["local"].enabled is False

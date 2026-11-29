@@ -7,7 +7,7 @@ pronunciation:
   # 問い合わせ候補の検出器。rare_kanji は probe（エンジンの読み）が使える実行でだけ問い合わせる。
   detect: [explicit, latin, homograph, numeric_unit, rare_kanji, ruby]
   max_targets: 200         # 1 文書あたりの問い合わせ候補の上限
-  llm: "off"               # "off" / propose。BND-011 の実測後に既定を見直す
+  llm: propose             # "off" / propose。LLM が使えなければ規則だけで読む
   max_items: 25            # 1 要求あたりの target 数
   max_requests: 20         # 1 文書あたりの要求数
   # エンジンの読みの取得（VOICEVOX）。"off" / batch（dict scan と batch の分析）/ always（Reader でも）
@@ -16,7 +16,7 @@ pronunciation:
 # 演出（従）。話者・場面・感情の LLM 分析。トークン予算は llm.providers / llm.routes が正。
 expression:
   content_kind: novel      # plain / novel / script
-  policy: full             # "off" / selective / full
+  policy: "off"            # "off" / selective / full。話者・感情の LLM 分析は明示で有効にする
   max_items: 25
   max_requests: 100
 
@@ -61,10 +61,12 @@ llm:
       type: opencode_go
       base_url: https://opencode.ai/zen/go/v1
       api_key: ${OPENCODE_GO_API_KEY:-}
-      model: ${OPENCODE_GO_MODEL:-qwen3.8-flash}
+      model: ${OPENCODE_GO_MODEL:-deepseek-v4.1-flash}
       protocol: auto
       context_tokens: 131072
-      min_output_tokens: 2048
+      # 推論（reasoning）が出力上限を消費するため、小さい要求でもこの値まで上限を広げる。
+      # 2048 では読み提案の窓が推論だけで上限に達して本文が空になった（計画 §11.2）。
+      min_output_tokens: 8192
       enabled: true
     # 定額契約の公式 CLI を非対話で起動する provider。ログインは各 CLI 側で行う。
     # 1 要求ごとにプロセスを起動するため遅く、事前スキャン・batch・比較向け。

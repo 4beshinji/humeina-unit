@@ -275,10 +275,10 @@ def _default_llm_providers() -> dict[str, LLMProviderSettings]:
         "opencode_go": LLMProviderSettings(
             type="opencode_go",
             base_url="https://opencode.ai/zen/go/v1",
-            model="qwen3.8-flash",
+            model="deepseek-v4.1-flash",
             protocol="auto",
             context_tokens=131072,
-            min_output_tokens=2048,
+            min_output_tokens=8192,
         ),
     }
 
@@ -292,7 +292,7 @@ class LLMSettings(BaseModel):
     backend: LLMBackendName = "opencode_go"
     url: StrictStr | None = "https://opencode.ai/zen/go/v1"
     api_key: SecretStr | None = None
-    model: StrictStr | None = "qwen3.8-flash"
+    model: StrictStr | None = "deepseek-v4.1-flash"
     summary_model: StrictStr | None = None
     providers: dict[str, LLMProviderSettings] = Field(default_factory=_default_llm_providers)
     routes: dict[str, dict[str, Any]] = Field(
@@ -575,7 +575,7 @@ class PronunciationSettings(BaseModel):
     )
     #: 1 文書あたりの問い合わせ対象の上限。超過分は理由の優先順で切り、warning に件数を出す。
     max_targets: int = Field(default=200, ge=1)
-    llm: Literal["off", "propose"] = "off"
+    llm: Literal["off", "propose"] = "propose"
     #: 未確認（pending）の LLM 回答を当該 run に適用する。確認済みは常に適用する。
     apply_unconfirmed: bool = True
     max_items: int = Field(default=25, ge=1)
@@ -601,7 +601,7 @@ class ExpressionSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     content_kind: Literal["plain", "novel", "script"] = "novel"
-    policy: Literal["off", "selective", "full"] = "full"
+    policy: Literal["off", "selective", "full"] = "off"
     max_items: int = Field(default=25, ge=1)
     max_requests: int = Field(default=100, ge=1)
 

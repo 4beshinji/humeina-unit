@@ -879,6 +879,14 @@ VOICEVOX ENGINE 0.25.2 の実測）、probe なし（難読漢字 3 箇所は問
     （保留 0%）。glm-5.3-flash（3/1）と同程度。
 - 失敗した窓の target は未解決として記録されないので、次の run でも再び問い合わせる。thinking ありの
   qwen3.8-flash を既定にすると、BND-011 の受入（2 回目の要求 0）を数字を含む作品で満たせない。
+- `GET /models` の現行一覧（37 件、text model は 31 件）で `llm/catalog.py` を更新した。無料枠の
+  DeepSeek は一覧に無く、DeepSeek V4.1 Flash の ID は `deepseek-v4.1-flash`（Go の利用枠を消費する）。
+- `deepseek-v4.1-flash`: `min_output_tokens` 2048 では 2 回目に 3 窓が推論だけで上限に達した
+  （`finish_reason=length`、本文 0 文字。直した 1・保留 67%）。1 回目は 6/0。8192 にした 2 回は
+  直した 6・5、壊した 0、保留 0%、1 要求の中央値 4.6〜5.0 秒。
+
+決定（BND-011）: 壊した数の上限を 0 とし、それを満たす `deepseek-v4.1-flash`（`min_output_tokens`
+8192）を OpenCode Go の既定にして、`pronunciation.llm: propose` / `expression.policy: off` を既定にした。
 
 ## 12. 保留事項
 

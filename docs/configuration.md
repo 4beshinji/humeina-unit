@@ -90,10 +90,10 @@ llm:
       type: opencode_go
       base_url: https://opencode.ai/zen/go/v1
       api_key: ${OPENCODE_GO_API_KEY:-}
-      model: ${OPENCODE_GO_MODEL:-qwen3.8-flash}
+      model: ${OPENCODE_GO_MODEL:-deepseek-v4.1-flash}
       protocol: auto
       context_tokens: 131072
-      min_output_tokens: 2048
+      min_output_tokens: 8192   # 推論が出力上限を使い切って本文が空にならないよう広げる
       enabled: true
   routes:
     scene_analysis: {provider: opencode_go, max_output_tokens: 16384}
@@ -295,14 +295,14 @@ LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以
 | `pronunciation.dictionaries.common` / `.work` | null | 確認済みYAML辞書。作品が共通より優先 |
 | `pronunciation.detect` | `[explicit, latin, homograph, numeric_unit, rare_kanji, ruby]` | 問い合わせ候補の検出器（[NLPパイプライン](nlp-pipeline.md#読み補正の検出器と同梱資源)） |
 | `pronunciation.max_targets` | 200 | 一文書の問い合わせ候補の上限。超過分は理由の優先順で切り、件数を plan warning に出す |
-| `pronunciation.llm` | `off` | `off` / `propose`。`propose` で LLM が無ければ規則だけで読み、plan warning を残す |
+| `pronunciation.llm` | `propose` | `off` / `propose`。`propose` で LLM が無ければ規則だけで読み、plan warning を残す |
 | `pronunciation.max_items` | 25 | 一要求の target 数上限 |
 | `pronunciation.max_requests` | 20 | 一文書の要求数上限。超過分は未解決として plan warning |
 | `pronunciation.apply_unconfirmed` | true | 回答ストアの未確認（pending）の読みを当該 run に適用する |
 | `pronunciation.probe` | `batch` | エンジンの読みの取得（VOICEVOX）。`off` / `batch`（`dict scan --provider` と batch の分析）/ `always`（Reader でも） |
 | `pronunciation.store_dir` | null | 回答ストア・既定辞書の置き場所。未指定時 `storage.data_dir/pronunciation` |
 | `expression.content_kind` | `novel` | `plain` / `novel` / `script` |
-| `expression.policy` | `full` | `off` / `selective` / `full`（旧 `llm_policy` と同じ意味） |
+| `expression.policy` | `off` | `off` / `selective` / `full`（旧 `llm_policy` と同じ意味）。話者・感情の LLM 分析は明示で有効にする |
 | `expression.max_items` | 25 | 一窓の対象数上限 |
 | `expression.max_requests` | 100 | 一回の窓分析での論理要求上限。物理要求予算は`llm.limits` |
 
