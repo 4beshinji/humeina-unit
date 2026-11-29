@@ -91,7 +91,7 @@ llm:
     default: {provider: opencode_go, max_output_tokens: 16384}
     scene_analysis: {provider: opencode_go, max_output_tokens: 16384}
     character_analysis: {provider: opencode_go, max_output_tokens: 16384}
-    romanization: {provider: opencode_go, max_output_tokens: 8192}
+    reading_proposal: {provider: opencode_go, max_output_tokens: 8192}
     news_summary: {provider: opencode_go, max_output_tokens: 16384}
     urgency_scoring: {provider: opencode_go, max_output_tokens: 4096}
     slack_scoring: {provider: opencode_go, max_output_tokens: 4096}

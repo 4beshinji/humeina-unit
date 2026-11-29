@@ -18,6 +18,9 @@ from .json import extract_json
 from .models import LLMError, LLMErrorCategory, LLMRequest, LLMResponse
 from .protocols import LLMBackend, LLMTransport
 
+#: 旧 task 名 → 新 task 名（ADR-0004 §7.1）。設定側の変換は ``settings.LLM_TASK_ALIASES``。
+TASK_ALIASES = {"romanization": "reading_proposal"}
+
 _RETRYABLE = {
     LLMErrorCategory.UNAVAILABLE,
     LLMErrorCategory.TIMEOUT,
@@ -89,8 +92,18 @@ class LLMService(LLMBackend):
         )
         self._closed = False
 
+    def _route_for(self, task: str) -> dict:
+        """task の route。旧 task 名は新名へ読み替え、新名の route が無ければ旧名のものを使う。"""
+
+        canonical = TASK_ALIASES.get(task, task)
+        legacy = [old for old, new in TASK_ALIASES.items() if new == canonical]
+        for name in (canonical, task, *legacy):
+            if name in self.routes:
+                return self.routes[name]
+        return self.routes.get("default") or {}
+
     def _providers_for(self, task: str) -> list[str]:
-        route = self.routes.get(task) or self.routes.get("default") or {}
+        route = self._route_for(task)
         primary = route.get("provider")
         result: list[str] = []
         if isinstance(primary, str):
@@ -134,7 +147,7 @@ class LLMService(LLMBackend):
 
     def effective_output_limit(self, task: str, requested: int = 4096) -> int:
         """窓の計画と物理要求に共通の出力上限を返す。"""
-        route = self.routes.get(task) or self.routes.get("default") or {}
+        route = self._route_for(task)
         limit = route.get("max_output_tokens", requested)
         return min(requested, limit) if type(limit) is int else requested
 
@@ -152,7 +165,7 @@ class LLMService(LLMBackend):
         return TokenBudget(context, self.context_safety_ratio, max(1, max_items))
 
     def _route_request(self, request: LLMRequest, provider: str) -> LLMRequest:
-        route = self.routes.get(request.task) or self.routes.get("default") or {}
+        route = self._route_for(request.task)
         output_tokens = max(
             request.max_output_tokens,
             self.min_output_tokens_by_provider.get(provider, 0),

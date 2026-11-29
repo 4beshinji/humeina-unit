@@ -12,7 +12,7 @@ from loguru import logger
 
 from .catalog import protocol_for_model
 from .protocols import LLMProtocol, LLMTransport
-from .service import LLMService
+from .service import TASK_ALIASES, LLMService
 from .transports.agent_cli import AGENT_CLI_PROVIDER_TYPES, create_agent_cli_transport
 from .transports.chat_completions import ChatCompletionsTransport
 from .transports.gemini import GeminiTransport
@@ -210,9 +210,14 @@ def create_llm_service(
     limits = llm.get("limits") or {}
     routes = dict(llm.get("routes") or {})
     for task, provider in (route_overrides or {}).items():
+        task = TASK_ALIASES.get(task, task)
         if provider not in transports:
             raise ValueError(f"route override for '{task}' names a disabled provider: {provider}")
-        base = routes.get(task) or routes.get("default") or {}
+        legacy = [old for old, new in TASK_ALIASES.items() if new == task]
+        base = next(
+            (routes[name] for name in (task, *legacy) if name in routes),
+            routes.get("default") or {},
+        )
         routes[str(task)] = {**base, "provider": provider}
     return LLMService(
         transports,

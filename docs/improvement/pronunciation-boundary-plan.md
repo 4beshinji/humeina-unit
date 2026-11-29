@@ -814,6 +814,14 @@ expression:
   `MathProcessor` の LLM 経路を削除。
 - `docs/architecture.md`, `docs/nlp-pipeline.md`, `docs/api-reference.md`, `docs/configuration.md`,
   `docs/tts-providers.md`, `docs/migration.md` を更新。
+- 実施（2026-11-29）: §7.4・§8.2 の「1 リリース残す」を優先し、未リリースの互換 API は削除しなかった。
+  task 名を `reading_proposal` にして `romanization` を alias（設定は層ごとに変換して warning）にし、
+  本番で使われていない `MathProcessor` の LLM 経路を削除し、文書を更新した。
+
+### BND-012: 互換 API の削除（次のリリース後）
+- `AnalysisSettings` 互換 view・`Settings.analysis`・旧 `analysis.*` の変換、`LLMBackend.romanize*`
+  shim、`romanization` task alias を削除し、`docs/migration.md` に破壊的変更として書く。
+- 失敗系: 旧 `analysis` / `llm.routes.romanization` を書いた設定は、黙って無視せず明確なエラーにする。
 
 ## 11. 品質・コストの検証
 

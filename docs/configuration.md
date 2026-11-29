@@ -130,11 +130,13 @@ llm:
       extra_args: ["-c", 'model_reasoning_effort="low"']
       enabled: true
   routes:
-    romanization: {provider: claude_cli, max_output_tokens: 8192}
+    reading_proposal: {provider: claude_cli, max_output_tokens: 8192}
   fallback:
     order: [opencode_go]
 ```
 
+- 読み提案の task 名は `reading_proposal` です。旧名 `llm.routes.romanization` は読み込み時に
+  `reading_proposal` へ変換し、warning を出します（次のリリースで削除予定）。
 - 1 要求ごとにプロセスを起動するので、1 要求に数秒かかります。事前スキャンや batch 向けです。
 - ツールを無効化し、空の一時ディレクトリと最小限の環境変数で起動します。API key や `YOMIAGE_*` は
   CLI へ渡しません。Codex は Web 取得などのツールが残るため、完全な無効化ではありません。

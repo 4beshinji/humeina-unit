@@ -255,7 +255,7 @@ async def test_reading_proposals_are_positioned_validated_and_unconfirmed(tmp_pa
     class Backend(CountingBackend):
         async def generate_json(self, prompt, **kwargs):
             self.requests.append((prompt, kwargs))
-            if kwargs.get("task") == "romanization":
+            if kwargs.get("task") == "reading_proposal":
                 return [
                     {"id": 0, "start": 0, "end": 3, "status": "resolved", "reading": "たかなし"},
                     {"id": 1, "start": 4, "end": 7, "status": "resolved", "reading": "<bad>"},

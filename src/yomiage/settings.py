@@ -795,6 +795,30 @@ def _legacy_analysis_sections(analysis: Mapping[str, Any]) -> tuple[dict, dict]:
     return pronunciation, expression
 
 
+#: 旧 task 名 → 新 task 名（ADR-0004 §7.1）。旧名の route は 1 リリースの間だけ変換する。
+LLM_TASK_ALIASES = {"romanization": "reading_proposal"}
+
+
+def _migrate_route_aliases(layer: dict[str, Any]) -> None:
+    """一つの設定層の ``llm.routes`` にある旧 task 名を新 task 名へ移す（同じ層の新名を優先）。"""
+
+    llm = layer.get("llm")
+    routes = llm.get("routes") if isinstance(llm, Mapping) else None
+    if not isinstance(routes, Mapping):
+        return
+    routes = dict(routes)
+    for old, new in LLM_TASK_ALIASES.items():
+        if old not in routes:
+            continue
+        value = routes.pop(old)
+        if new in routes:
+            _warn_once(f"ignored llm.routes.{old} because llm.routes.{new} is set")
+        else:
+            routes[new] = value
+            _warn_once(f"llm.routes.{old} is deprecated; use llm.routes.{new}")
+    layer["llm"] = {**llm, "routes": routes}
+
+
 def migrate_analysis_layer(layer: Mapping[str, Any]) -> dict[str, Any]:
     """一つの設定層の旧 ``analysis`` 節を ``pronunciation`` / ``expression`` へ変換する。
 
@@ -804,6 +828,7 @@ def migrate_analysis_layer(layer: Mapping[str, Any]) -> dict[str, Any]:
     """
 
     result = deepcopy(dict(layer))
+    _migrate_route_aliases(result)
     analysis = result.pop("analysis", None)
     if analysis is None:
         return result
@@ -1214,6 +1239,7 @@ __all__ = [
     "ExpressionSettings",
     "PronunciationSettings",
     "SpeechSettings",
+    "LLM_TASK_ALIASES",
     "migrate_analysis_layer",
     "AppSettings",
     "ApplicationSettings",

@@ -37,7 +37,7 @@ _FIXED_OUTPUT = 128
 class LLMReadingProposer:
     """LLM Mount に読みを問い合わせる提案器。"""
 
-    def __init__(self, llm: StructuredLLM, *, task: str = "romanization") -> None:
+    def __init__(self, llm: StructuredLLM, *, task: str = "reading_proposal") -> None:
         self.llm = as_structured_llm(llm, consumer="LLMReadingProposer")
         self.task = task
 

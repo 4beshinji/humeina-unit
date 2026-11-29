@@ -57,7 +57,7 @@ src/yomiage/
 ├── ports/                    # provider/source/repository/artifact/LLM contracts
 │   ├── artifacts.py, expression.py, llm.py, pronunciation.py, repositories.py
 │   ├── sources.py, tts.py
-├── adapters/pronunciation/   # 検出器・LLM 読み提案・旧提案 YAML recorder
+├── adapters/pronunciation/   # 検出器・同梱資源・LLM 読み提案・回答ストア・VOICEVOX probe
 ├── interfaces/cli/            # command modules
 │   ├── batch.py, common.py, composition.py, news.py, reader.py
 │   ├── server.py, slack.py, studio.py, tuning.py

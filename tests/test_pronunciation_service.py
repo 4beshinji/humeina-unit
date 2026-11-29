@@ -38,7 +38,7 @@ class TaskRecorder:
         self.calls.append((task, prompt))
         if len(self.calls) in self.fail_calls:
             raise RuntimeError("provider down")
-        if task != "romanization":
+        if task != "reading_proposal":
             return []
         rows = []
         for line in prompt.splitlines():
@@ -72,7 +72,7 @@ async def test_expression_off_still_runs_reading_proposals_only():
     analyzer = NLPAnalyzer(llm=backend, analysis_settings=settings, expression=_expression_off())
     assert analyzer.scene_analyzer is None
     plan = await UtterancePlanner(analyzer).from_text("OpenAIの話。")
-    assert backend.tasks() == ["romanization"]
+    assert backend.tasks() == ["reading_proposal"]
     assert plan.utterances[0].synthesis_text == "オープンエーアイの話。"
 
 
@@ -82,7 +82,7 @@ async def test_reading_proposals_do_not_depend_on_scene_analyzer_existence():
     full = NLPAnalyzer(llm=backend, analysis_settings=AnalysisSettings(content_kind="plain"))
     assert full.scene_analyzer is not None
     plan = await UtterancePlanner(full).from_text(document)
-    assert backend.tasks()[0] == "romanization" and "scene_analysis" in backend.tasks()
+    assert backend.tasks()[0] == "reading_proposal" and "scene_analysis" in backend.tasks()
     assert plan.utterances[0].synthesis_text == "たかなしさん"
 
 
@@ -119,7 +119,7 @@ async def test_failed_window_does_not_stop_the_rest_and_is_reported():
     settings = AnalysisSettings(llm_policy="full", content_kind="plain", max_items=1)
     analyzer = NLPAnalyzer(llm=backend, analysis_settings=settings, expression=_expression_off())
     plan = await UtterancePlanner(analyzer).from_text(document)
-    assert backend.tasks() == ["romanization", "romanization"]
+    assert backend.tasks() == ["reading_proposal", "reading_proposal"]
     assert [r.surface for r in plan.source_documents[0].readings] == ["乙"]
     warning = next(w for w in plan.warnings if w.code == READING_PROPOSAL_INCOMPLETE)
     assert "1 reading target" in warning.message
@@ -236,7 +236,7 @@ async def test_romanize_texts_deduplicates_and_reuses_memo():
     converted = await romanize_texts(backend, ["OpenAIを使う。", "OpenAIと連携。"], memo=memo)
     assert converted == ["オープンエーアイを使う。", "オープンエーアイと連携。"]
     assert await romanize_texts(backend, ["OpenAIだけ"], memo=memo) == ["オープンエーアイだけ"]
-    assert len(backend.prompts) == 1 and backend.prompts[0][1] == "romanization"
+    assert len(backend.prompts) == 1 and backend.prompts[0][1] == "reading_proposal"
 
 
 async def test_romanize_texts_without_llm_keeps_unknown_terms():

@@ -500,7 +500,7 @@ def dict_eval(
         baseline = NLPAnalyzer(speech_settings=rules_only).pronunciation
         for spec in llm_provider:
             name, provider_config = _provider_config(config, spec)
-            mount = create_llm_service(provider_config, route_overrides={"romanization": name})
+            mount = create_llm_service(provider_config, route_overrides={"reading_proposal": name})
             try:
                 service = NLPAnalyzer(llm=mount, speech_settings=speech).pronunciation
                 service.probe_available = assume_probe

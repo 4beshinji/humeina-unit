@@ -18,25 +18,25 @@ TEXT = "OpenAIの件で、彼は「誰？」と言った。太郎は「行く」
 TARGET = (TEXT.index("太郎"), TEXT.index("太郎") + 2)
 
 #: 変更前（8bbe121）の実装で記録した、旧設定ごとの LLM 要求列。
-#: ("romanization", n) は 1 要求で問い合わせた target 数。
+#: ("reading_proposal", n) は 1 要求で問い合わせた target 数。
 LEGACY_CALLS = [
-    ({}, [("romanization", 1), "scene_analysis", "scene_analysis"]),
-    ({"suggest_readings": False}, [("romanization", 1), "scene_analysis", "scene_analysis"]),
-    ({"suggest_readings": True}, [("romanization", 2), "scene_analysis", "scene_analysis"]),
+    ({}, [("reading_proposal", 1), "scene_analysis", "scene_analysis"]),
+    ({"suggest_readings": False}, [("reading_proposal", 1), "scene_analysis", "scene_analysis"]),
+    ({"suggest_readings": True}, [("reading_proposal", 2), "scene_analysis", "scene_analysis"]),
     ({"llm_policy": "off"}, []),
     ({"llm_policy": "off", "suggest_readings": False}, []),
     ({"llm_policy": "off", "suggest_readings": True}, []),
-    ({"llm_policy": "selective"}, [("romanization", 1)]),
-    ({"llm_policy": "selective", "suggest_readings": False}, [("romanization", 1)]),
-    ({"llm_policy": "selective", "suggest_readings": True}, [("romanization", 2)]),
-    ({"llm_policy": "full"}, [("romanization", 1), "scene_analysis", "scene_analysis"]),
+    ({"llm_policy": "selective"}, [("reading_proposal", 1)]),
+    ({"llm_policy": "selective", "suggest_readings": False}, [("reading_proposal", 1)]),
+    ({"llm_policy": "selective", "suggest_readings": True}, [("reading_proposal", 2)]),
+    ({"llm_policy": "full"}, [("reading_proposal", 1), "scene_analysis", "scene_analysis"]),
     (
         {"llm_policy": "full", "suggest_readings": False},
-        [("romanization", 1), "scene_analysis", "scene_analysis"],
+        [("reading_proposal", 1), "scene_analysis", "scene_analysis"],
     ),
     (
         {"llm_policy": "full", "suggest_readings": True},
-        [("romanization", 2), "scene_analysis", "scene_analysis"],
+        [("reading_proposal", 2), "scene_analysis", "scene_analysis"],
     ),
 ]
 
@@ -47,7 +47,7 @@ class Recorder:
 
     async def generate_json(self, prompt, **kwargs):
         task = kwargs.get("task")
-        if task == "romanization":
+        if task == "reading_proposal":
             rows = sum(1 for line in prompt.splitlines() if line.startswith('{"id"'))
             self.calls.append((task, rows))
         else:
@@ -95,7 +95,7 @@ async def test_user_yaml_analysis_wins_over_packaged_defaults(tmp_path):
     assert speech.expression.policy == "selective"
     assert speech.pronunciation.llm == "propose"
     assert speech.pronunciation.detect == ("explicit", "latin")
-    assert await _calls(speech) == [("romanization", 2)]
+    assert await _calls(speech) == [("reading_proposal", 2)]
 
 
 class Answering(Recorder):
@@ -127,7 +127,7 @@ async def test_packaged_defaults_ask_readings_once_per_work_and_skip_scenes(tmp_
     for _ in range(2):
         analyzer = NLPAnalyzer(llm=recorder, speech_settings=speech)
         await UtterancePlanner(analyzer).from_text(TEXT, source="https://example.com/work/1")
-    assert recorder.calls == [("romanization", 1)]  # 1 回目の OpenAI だけ
+    assert recorder.calls == [("reading_proposal", 1)]  # 1 回目の OpenAI だけ
 
 
 async def test_packaged_defaults_read_without_llm_credentials(monkeypatch, tmp_path):

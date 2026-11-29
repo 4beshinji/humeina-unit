@@ -209,3 +209,15 @@ ADR-0004（BND-002）で、旧 `analysis` 節を読み補正 `pronunciation` と
 - 2048 では推論（reasoning）が出力上限を使い切って本文が空になり、窓が失敗していた。
 - 既定の解析設定が変わるので、既存の plan は再解析時に新しい `plan_id` になる。LLM の資格情報が
   無くても読み上げは規則だけで続く（plan warning `READING_PROPOSAL_INCOMPLETE`）。
+
+## 旧経路の整理（BND-008）
+
+- 読み提案の LLM task 名を `romanization` から `reading_proposal` に変えた。`llm.routes.romanization`
+  は設定の層ごとに `reading_proposal` へ変換して warning を出し、同じ層に両方あれば新名を使う。
+  `task="romanization"` で直接呼ぶ要求も `reading_proposal` の route で解決する。
+- `MathProcessor(llm=...)` と LaTeX の LLM 変換（`process_text_async`、`math_dict.yaml` の
+  `llm_trigger_patterns`）を削除した。本番で LLM を渡す経路は無かった。数式は辞書と規則だけで読む。
+  `TextProcessor.process_async` は `process` と同じ結果を返す互換 API として残る。
+- 猶予期間として残すもの（次のリリース後に削除）: `AnalysisSettings` の読み取り専用互換 view と
+  `Settings.analysis`、旧 `analysis.*` の変換、`LLMBackend.romanize` / `romanize_many` の
+  deprecated shim、`romanization` の task alias。

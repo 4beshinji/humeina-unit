@@ -139,7 +139,7 @@ def test_cli_eval_reports_and_writes_json(tmp_path, monkeypatch):
         ],
     )
     assert result.exit_code == 0, result.output
-    assert created == [{"romanization": "opencode_go"}, {"romanization": "claude_cli"}]
+    assert created == [{"reading_proposal": "opencode_go"}, {"reading_proposal": "claude_cli"}]
     payload = json.loads(out.read_text(encoding="utf-8"))
     assert [p["fixed"] for p in payload["providers"]] == [8, 8]
     assert payload["agreement"]["agreement_rate"] == 1.0

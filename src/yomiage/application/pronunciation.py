@@ -451,7 +451,7 @@ async def romanize_texts(
     texts: Sequence[str],
     *,
     memo: MutableMapping[str, str] | None = None,
-    task: str = "romanization",
+    task: str = "reading_proposal",
 ) -> list[str]:
     """文中の英字語句をかなへ置き換える。未知語だけを重複排除して 1 要求で問い合わせる。
 

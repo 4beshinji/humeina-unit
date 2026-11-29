@@ -342,3 +342,37 @@ async def test_slack_rule_certain_case_uses_no_llm_request() -> None:
 
     assert score == 0.6
     assert transport.calls == 0
+
+
+async def test_legacy_romanization_route_serves_reading_proposals() -> None:
+    """BND-008: 旧 task 名 ``romanization`` の route を ``reading_proposal`` に使う（猶予期間）。"""
+
+    default = _FakeTransport("default")
+    legacy = _FakeTransport("legacy")
+    service = LLMService(
+        {"default": default, "legacy": legacy},
+        routes={"default": {"provider": "default"}, "romanization": {"provider": "legacy"}},
+        fallback_order=("default", "legacy"),
+    )
+    try:
+        await service.complete(LLMRequest(task="reading_proposal", prompt="x"))
+        await service.complete(LLMRequest(task="romanization", prompt="y"))
+    finally:
+        await service.close()
+    assert (legacy.calls, default.calls) == (2, 0)
+
+
+def test_user_layer_romanization_route_is_renamed_with_a_warning(monkeypatch) -> None:
+    from yomiage import settings as settings_module
+    from yomiage.settings import migrate_analysis_layer
+
+    monkeypatch.setattr(settings_module, "_emitted_migration_warnings", set())
+    layer = {"llm": {"routes": {"romanization": {"provider": "claude_cli"}}}}
+    with pytest.warns(DeprecationWarning, match="llm.routes.romanization is deprecated"):
+        migrated = migrate_analysis_layer(layer)
+    assert migrated["llm"]["routes"] == {"reading_proposal": {"provider": "claude_cli"}}
+    routes = {"romanization": {"provider": "a"}, "reading_proposal": {"provider": "b"}}
+    both = {"llm": {"routes": routes}}
+    with pytest.warns(DeprecationWarning, match="ignored llm.routes.romanization"):
+        migrated = migrate_analysis_layer(both)
+    assert migrated["llm"]["routes"] == {"reading_proposal": {"provider": "b"}}
