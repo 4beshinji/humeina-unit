@@ -78,7 +78,7 @@ async def test_opencode_go_reading_proposal_contract() -> None:
         MessagesTransport(
             provider="opencode_go",
             model="qwen3.8-flash",
-            base_url="https://opencode.ai/zen/go/v1",
+            base_url="https://opencode.ai/inference/go/anthropic/v1",
             api_key=api_key,
         )
     )

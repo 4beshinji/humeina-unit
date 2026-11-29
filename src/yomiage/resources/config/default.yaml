@@ -59,7 +59,7 @@ llm:
       enabled: false
     opencode_go:
       type: opencode_go
-      base_url: https://opencode.ai/zen/go/v1
+      base_url: https://opencode.ai/inference/go
       api_key: ${OPENCODE_GO_API_KEY:-}
       model: ${OPENCODE_GO_MODEL:-deepseek-v4.1-flash}
       protocol: auto

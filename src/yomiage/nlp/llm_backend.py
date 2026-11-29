@@ -116,7 +116,7 @@ def create_llm_backend(
             "type": backend,
             "base_url": url
             or (
-                "https://opencode.ai/zen/go/v1"
+                "https://opencode.ai/inference/go"
                 if backend == "opencode_go"
                 else "http://127.0.0.1:8080/v1"
             ),

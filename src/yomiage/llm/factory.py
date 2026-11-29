@@ -124,6 +124,8 @@ def _transport(
         protocol = protocol_for_model(model)
     else:
         protocol = LLMProtocol(protocol_value)
+    if provider_type == "opencode_go":
+        common["base_url"] = opencode_go_endpoint(base_url, protocol)
     if protocol == LLMProtocol.CHAT_COMPLETIONS:
         return ChatCompletionsTransport(**common)
     if protocol == LLMProtocol.RESPONSES:
@@ -169,6 +171,26 @@ def _reject_agent_cli_on_external_bind(
             "agent CLI LLM providers cannot be used with a non-loopback API bind: "
             + ", ".join(enabled)
         )
+
+
+#: OpenCode Go の API 形式ごとの接続先（``GET /models`` の ``api.*.base_url``）。
+_OPENCODE_GO_PATHS = {
+    LLMProtocol.CHAT_COMPLETIONS: "/openai/v1",
+    LLMProtocol.RESPONSES: "/openai/v1",
+    LLMProtocol.MESSAGES: "/anthropic/v1",
+}
+
+
+def opencode_go_endpoint(base_url: str, protocol: LLMProtocol) -> str:
+    """``https://opencode.ai/inference/go`` に API 形式ごとの path を付ける。
+
+    ``/v1`` で終わる URL（旧 ``https://opencode.ai/zen/go/v1`` や proxy）はそのまま使う。
+    """
+
+    base = base_url.rstrip("/")
+    if base.endswith("/v1") or protocol not in _OPENCODE_GO_PATHS:
+        return base
+    return base + _OPENCODE_GO_PATHS[protocol]
 
 
 def create_llm_service(

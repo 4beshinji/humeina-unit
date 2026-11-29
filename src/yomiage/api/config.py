@@ -62,7 +62,7 @@ class LLMConfig(BaseModel):
     """LLMバックエンド設定."""
 
     backend: str = "opencode_go"
-    url: str | None = "https://opencode.ai/zen/go/v1"
+    url: str | None = "https://opencode.ai/inference/go"
     api_key: str | None = None
     model: str | None = "deepseek-v4.1-flash"
     protocol: str | None = "auto"

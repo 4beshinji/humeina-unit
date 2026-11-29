@@ -242,7 +242,7 @@ def test_llm_provider_secret_is_masked_until_composition_boundary() -> None:
                     },
                     "opencode_go": {
                         "type": "opencode_go",
-                        "base_url": "https://opencode.ai/zen/go/v1",
+                        "base_url": "https://opencode.ai/inference/go",
                         "api_key": "cloud-secret",
                         "model": "qwen3.8-flash",
                         "protocol": "auto",

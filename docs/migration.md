@@ -221,3 +221,11 @@ ADR-0004（BND-002）で、旧 `analysis` 節を読み補正 `pronunciation` と
 - 猶予期間として残すもの（次のリリース後に削除）: `AnalysisSettings` の読み取り専用互換 view と
   `Settings.analysis`、旧 `analysis.*` の変換、`LLMBackend.romanize` / `romanize_many` の
   deprecated shim、`romanization` の task alias。
+
+## OpenCode Go の接続先
+
+`llm.providers.opencode_go.base_url` の既定を `https://opencode.ai/zen/go/v1` から
+`https://opencode.ai/inference/go` に変えた。API 形式ごとの path（Chat Completions / Responses は
+`/openai/v1`、Messages は `/anthropic/v1`）は自動で付く。`/v1` で終わる URL（旧 URL や proxy）は
+そのまま使うので、旧 URL を書いた設定も動く。新しい接続先は `x-opencode-session` ヘッダーを必須とし、
+yomiage は従来から送っている。

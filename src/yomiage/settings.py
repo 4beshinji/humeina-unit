@@ -274,7 +274,7 @@ def _default_llm_providers() -> dict[str, LLMProviderSettings]:
         "local": LLMProviderSettings(enabled=False, min_output_tokens=512),
         "opencode_go": LLMProviderSettings(
             type="opencode_go",
-            base_url="https://opencode.ai/zen/go/v1",
+            base_url="https://opencode.ai/inference/go",
             model="deepseek-v4.1-flash",
             protocol="auto",
             context_tokens=131072,
@@ -290,7 +290,7 @@ class LLMSettings(BaseModel):
 
     enabled: StrictBool = True
     backend: LLMBackendName = "opencode_go"
-    url: StrictStr | None = "https://opencode.ai/zen/go/v1"
+    url: StrictStr | None = "https://opencode.ai/inference/go"
     api_key: SecretStr | None = None
     model: StrictStr | None = "deepseek-v4.1-flash"
     summary_model: StrictStr | None = None

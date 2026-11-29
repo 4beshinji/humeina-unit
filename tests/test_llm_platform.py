@@ -376,3 +376,32 @@ def test_user_layer_romanization_route_is_renamed_with_a_warning(monkeypatch) ->
     with pytest.warns(DeprecationWarning, match="ignored llm.routes.romanization"):
         migrated = migrate_analysis_layer(both)
     assert migrated["llm"]["routes"] == {"reading_proposal": {"provider": "b"}}
+
+
+@pytest.mark.parametrize(
+    ("base_url", "protocol", "expected"),
+    [
+        ("https://opencode.ai/inference/go", "chat_completions",
+         "https://opencode.ai/inference/go/openai/v1"),
+        ("https://opencode.ai/inference/go/", "responses",
+         "https://opencode.ai/inference/go/openai/v1"),
+        ("https://opencode.ai/inference/go", "messages",
+         "https://opencode.ai/inference/go/anthropic/v1"),
+        # 旧 URL と proxy（/v1 で終わる）はそのまま使う。
+        ("https://opencode.ai/zen/go/v1", "messages", "https://opencode.ai/zen/go/v1"),
+    ],
+)
+def test_opencode_go_endpoint_per_protocol(base_url, protocol, expected) -> None:
+    from yomiage.llm.factory import opencode_go_endpoint
+    from yomiage.llm.protocols import LLMProtocol
+
+    assert opencode_go_endpoint(base_url, LLMProtocol(protocol)) == expected
+
+
+def test_packaged_opencode_go_transport_uses_the_inference_endpoint() -> None:
+    from yomiage.config import load_config
+    from yomiage.llm.factory import create_llm_service
+
+    service = create_llm_service(load_config())
+    transport = service.transports["opencode_go"]
+    assert transport.base_url == "https://opencode.ai/inference/go/openai/v1"
