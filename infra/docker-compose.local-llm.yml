@@ -1,7 +1,7 @@
 services:
   llama-server-rocm:
     profiles: [local-llm]
-    image: ghcr.io/ggml-org/llama.cpp:server-rocm-b12723@sha256:9a8367b61aaebe746633601b8b89cf1f887d38456ea9015acfb8cde6e1c6bf86
+    image: ghcr.io/ggml-org/llama.cpp:server-rocm
     devices:
       - /dev/kfd:/dev/kfd
       - /dev/dri:/dev/dri

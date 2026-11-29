@@ -15,8 +15,3 @@ updates:
     groups:
       python-minor-patch:
         update-types: [minor, patch]
-
-  - package-ecosystem: docker-compose
-    directory: /infra
-    schedule:
-      interval: monthly
