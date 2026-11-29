@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextlib import nullcontext
 from typing import Any
 
@@ -100,12 +101,15 @@ class BatchAnalyzer:
         url_policy: URLPolicy | None = None,
         analysis_settings: AnalysisSettings | None = None,
         speech_settings: SpeechSettings | None = None,
+        reading_probes: Mapping[str, Any] | None = None,
     ):
         if speech_settings is None:
             speech_settings = SpeechSettings.from_analysis(
                 analysis_settings or AnalysisSettings(max_items=analysis_window_sentences)
             )
         self.speech = speech_settings
+        #: provider 名 → エンジンの読みの probe（ADR-0004 §6）。
+        self.reading_probes = dict(reading_probes or {})
         #: 非推奨の互換 view（BND-008 で削除）。
         self.settings = analysis_settings or AnalysisSettings.from_speech(speech_settings)
         self.llm = llm
@@ -240,6 +244,7 @@ class BatchAnalyzer:
             speaker_extractor=self.speaker_extractor,
             scene_analyzer=scene,
             speech_settings=self.speech,
+            reading_probes=self.reading_probes,
         )
         documents = []
         for ch_meta, document in all_chapter_texts:
@@ -249,7 +254,7 @@ class BatchAnalyzer:
                 known_characters=char_db.known_names,
                 character_db=char_db,
                 pronunciation_context=PronunciationContext(
-                    work_key=pronunciation_work_key(url), mode="batch"
+                    work_key=pronunciation_work_key(url), provider=mode, mode="batch"
                 ),
             )
             documents.append(analyzed.document.to_dict())

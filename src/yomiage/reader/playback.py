@@ -13,7 +13,7 @@ import asyncio
 import inspect
 from collections import deque
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from ..application.synthesis import SynthesisRequest, SynthesisService, UtteranceSynthesisResult
@@ -188,46 +188,14 @@ class UtterancePlaybackQueue:
                 destination=destination,
             )
             if provider is not None:
-                request = SynthesisRequest(
-                    text=request.text,
-                    voice_intent=request.voice_intent,
-                    utterance_id=request.utterance_id,
-                    provider=provider,
-                    work_id=request.work_id,
-                    run_id=request.run_id,
-                    scene=request.scene,
-                    parameter_context=request.parameter_context,
-                    destination=request.destination,
-                    target=request.target,
-                    metadata=request.metadata,
-                )
+                request = replace(request, provider=provider)
             if parameter_context_factory is not None:
-                request = SynthesisRequest(
-                    text=request.text,
-                    voice_intent=request.voice_intent,
-                    utterance_id=request.utterance_id,
-                    provider=request.provider,
-                    work_id=request.work_id,
-                    run_id=request.run_id,
-                    scene=request.scene,
-                    parameter_context=parameter_context_factory(item),
-                    destination=request.destination,
-                    target=request.target,
+                # 旧実装どおり、parameter context を差し替えるときは metadata を引き継がない。
+                request = replace(
+                    request, parameter_context=parameter_context_factory(item), metadata={}
                 )
             if metadata:
-                request = SynthesisRequest(
-                    text=request.text,
-                    voice_intent=request.voice_intent,
-                    utterance_id=request.utterance_id,
-                    provider=request.provider,
-                    work_id=request.work_id,
-                    run_id=request.run_id,
-                    scene=request.scene,
-                    parameter_context=request.parameter_context,
-                    destination=request.destination,
-                    target=request.target,
-                    metadata=metadata,
-                )
+                request = replace(request, metadata=metadata)
             task = asyncio.create_task(self.service.synthesize(request))
             self._pending_tasks.add(task)
             pending.append(_PendingSynthesis(item, task))

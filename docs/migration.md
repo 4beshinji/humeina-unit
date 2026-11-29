@@ -177,3 +177,16 @@ ADR-0004（BND-002）で、旧 `analysis` 節を読み補正 `pronunciation` と
 - `analysis.reading_proposals` の YAML は書き出さない（前後 32 文字の本文を保存していたため）。
 - 解析設定は plan identity に入るので、既存の plan は再解析時に新しい `plan_id` になる。
 - readiness の LLM 項目は、要求する消費者が無いと `status: disabled` を返す（従来は `unknown`）。
+
+## エンジンの読みの照合（BND-006）
+
+`pronunciation.probe`（既定 `batch`）を追加した。挙動の変化:
+
+- VOICEVOX の batch 分析と `dict scan --provider voicevox` は、検出した箇所を `/accent_phrases` で
+  probe する（ローカルのエンジンへの要求が増える。エンジンに繋がらなければ plan warning
+  `READING_PROBE_FAILED` を残して従来どおり続行する）。probe がある実行では難読漢字も問い合わせる。
+- VOICEVOX での合成は、辞書・LLM 由来の読みのうちエンジン自身の読みと一致するものを置換しない。
+  音声（アクセント）が変わり得るため synthesis cache は新しい本文で作り直される。明示・ルビ由来の読みは
+  従来どおり常に置換する。従来の挙動に戻すには `pronunciation.probe: "off"` にする。
+- `probe` は plan identity に入るので、既存の plan は再解析時に新しい `plan_id` になる。
+- `yomiage dict sync --provider voicevox` を追加した（明示実行のみ）。

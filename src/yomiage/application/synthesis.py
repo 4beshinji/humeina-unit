@@ -12,11 +12,15 @@ import inspect
 import json
 import time
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
+from loguru import logger
+
 from ..core.models import Utterance, VoiceIntent
+from ..core.pronunciation import kana_key
+from ..core.text import TextDocument
 from ..ports.artifacts import ArtifactRef, ArtifactStore
 from ..ports.tts import (
     RETRYABLE_ERROR_CATEGORIES,
@@ -38,7 +42,8 @@ from ..ports.tts import (
 from ..tts.audio_utils import validate_audio_bytes
 from ..utils.atomic_io import atomic_replace_file, atomic_write_wav
 from .operations import OperationDeadline
-from .speech_text import render_speech_text
+from .pronunciation import MATCHABLE_ORIGINS
+from .speech_text import render_keeping, render_speech_text
 from .voice_parameters import VoiceResolutionContext, resolve_voice_parameters
 
 
@@ -79,6 +84,9 @@ class SynthesisRequest:
     destination: str | None = None
     target: SynthesisTarget | None = None
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    #: 読みの位置を持つ発話の本文。provider ごとにエンジンの読みと照合して ``text`` を
+    #: 作り直すときに使う（ADR-0004 §4.3）。無ければ ``text`` をそのまま渡す。
+    speech: TextDocument | None = None
 
     def __post_init__(self) -> None:
         if not self.text.strip():
@@ -130,6 +138,7 @@ class SynthesisRequest:
             run_id=run_id,
             scene=utterance.scene,
             destination=destination,
+            speech=utterance.text_content,
         )
 
 
@@ -226,6 +235,7 @@ class SynthesisService:
         cache: Any | None = None,
         artifact_store: ArtifactStore | None = None,
         metrics: Any | None = None,
+        reading_probes: Mapping[str, Any] | None = None,
     ) -> None:
         self._providers: dict[str, TTSProviderPort] = {}
         if providers is not None:
@@ -267,6 +277,8 @@ class SynthesisService:
         # HTTP/API metrics module.  Composition roots may provide any object
         # exposing ``record_synthesis``.
         self.metrics = metrics
+        #: provider 名 → ``ports.pronunciation.ReadingProbe``。合成時は cache だけを引く。
+        self.reading_probes = dict(reading_probes or {})
         self._closed = False
         self._flight_registry_lock = asyncio.Lock()
         self._flight_locks: dict[str, tuple[asyncio.Lock, int]] = {}
@@ -489,13 +501,18 @@ class SynthesisService:
                     }
                 )
                 continue
+            try:
+                preq, reading_match = await deadline.run(self._provider_request(name, req))
+            except TimeoutError:
+                errors.append(self._deadline_error(name))
+                break
             key = self._cache_key(
                 name,
-                req,
+                preq,
                 resolved_parameters=resolved_parameters,
             )
             try:
-                cached = await deadline.run(self._cache_get(key, name, req))
+                cached = await deadline.run(self._cache_get(key, name, preq))
             except TimeoutError:
                 errors.append(self._deadline_error(name))
                 break
@@ -505,7 +522,7 @@ class SynthesisService:
                     result = await deadline.run(
                         self._finish_result(
                             result,
-                            req,
+                            preq,
                             provider=name,
                             fallback_used=fallback_used,
                             cache_hit=True,
@@ -522,9 +539,9 @@ class SynthesisService:
                     provider=name,
                     cache_hit=True,
                     fallback_used=fallback_used,
-                    text_length=len(req.text),
+                    text_length=len(preq.text),
                 )
-                return result
+                return self._with_reading_match(result, reading_match)
             try:
                 health = await deadline.run(self.health(name))
             except TimeoutError:
@@ -552,7 +569,7 @@ class SynthesisService:
                     provider_metadata.pop(key, None)
             provider_metadata.update(context.provider_options.get(name, {}))
             provider_request = ProviderSynthesisRequest(
-                text=req.text,
+                text=preq.text,
                 voice_intent=req.voice_intent,
                 voice=voice,
                 utterance_id=req.utterance_id,
@@ -589,7 +606,7 @@ class SynthesisService:
                 result = await deadline.run(
                     self._finish_result(
                         result,
-                        req,
+                        preq,
                         provider=name,
                         fallback_used=fallback_used,
                         cache_hit=False,
@@ -608,7 +625,7 @@ class SynthesisService:
                 continue
             if self.cache is not None and result.audio_data:
                 try:
-                    await deadline.run(self._cache_put(key, result.audio_data, name, req))
+                    await deadline.run(self._cache_put(key, result.audio_data, name, preq))
                 except TimeoutError:
                     errors.append(self._deadline_error(name))
                     break
@@ -617,9 +634,9 @@ class SynthesisService:
                 provider=name,
                 cache_hit=False,
                 fallback_used=fallback_used,
-                text_length=len(req.text),
+                text_length=len(preq.text),
             )
-            return result
+            return self._with_reading_match(result, reading_match)
         category = ProviderErrorCategory.UNKNOWN
         provider_name = candidates[-1] if candidates else None
         if errors:
@@ -653,6 +670,60 @@ class SynthesisService:
             attempts=total_attempts,
             metadata=metadata,
         )
+
+    async def _provider_request(
+        self, name: str, request: SynthesisRequest
+    ) -> tuple[SynthesisRequest, dict[str, Any] | None]:
+        """provider のエンジンの読みと照合して、この provider に渡す本文を決める（§4.3）。
+
+        辞書・LLM 由来の読みのうち、probe の cache にあるエンジンの読みと一致するものは置換せず、
+        エンジン自身のアクセントを残す。cache に無い・判定できない読みは置換する。明示・ルビ由来の
+        読みは常に置換する。fallback provider ではその provider についてやり直す。
+        """
+
+        probe = self.reading_probes.get(name)
+        document = request.speech
+        if probe is None or document is None:
+            return request, None
+        candidates = [r for r in document.readings if r.origin in MATCHABLE_ORIGINS]
+        if not candidates:
+            return request, None
+        try:
+            engine = await probe.readings(
+                document.original, [(r.start, r.end) for r in candidates], cached_only=True
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # probe の失敗は置換ありで合成する
+            logger.debug(f"Reading match skipped for {name}: {type(exc).__name__}")
+            return request, {"kept": 0, "substituted": len(candidates), "probe_error": True}
+        keep = [
+            r
+            for r in candidates
+            if (value := engine.get((r.start, r.end))) and kana_key(value) == kana_key(r.reading)
+        ]
+        if not keep:
+            return request, {"kept": 0, "substituted": len(candidates)}
+        text = render_keeping(document, keep)
+        if text is None:
+            # 区間ごとの数式処理が全体の処理と一致しない発話は全置換（KANA_SUBSTITUTION）。
+            return request, {
+                "kept": 0,
+                "substituted": len(candidates),
+                "fallback": "kana_substitution",
+            }
+        return replace(request, text=text), {
+            "kept": len(keep),
+            "substituted": len(candidates) - len(keep),
+        }
+
+    @staticmethod
+    def _with_reading_match(
+        result: UtteranceSynthesisResult, reading_match: dict[str, Any] | None
+    ) -> UtteranceSynthesisResult:
+        if reading_match is None:
+            return result
+        return replace(result, metadata={**result.metadata, "reading_match": reading_match})
 
     async def _call_provider(
         self,

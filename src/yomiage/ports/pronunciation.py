@@ -1,7 +1,7 @@
 """読み補正（Pronunciation）の port（ADR-0004 §3.4）。
 
 ``PronunciationService`` は具象の TextProcessor・辞書・LLM 提案器を知らず、ここに定義した
-契約だけに依存する。probe・エンジン辞書同期の port は BND-006〜007 で追加する。
+契約だけに依存する。エンジン側の probe・辞書同期の契約もここに置く（§6）。
 """
 
 from __future__ import annotations
@@ -133,12 +133,67 @@ class AnswerStore(Protocol):
     def answers(self, work_key: str) -> list[StoredAnswer]: ...
 
 
+class ProbeError(RuntimeError):
+    """エンジンの読みを取得できなかった（接続・応答の失敗）。呼び出し側は置換ありで続行する。"""
+
+
+@runtime_checkable
+class ReadingProbe(Protocol):
+    """合成エンジンが文中の語をどう読むかを返す（§6）。
+
+    ``readings`` は ``text`` の各範囲について、エンジンの読み（カタカナ）を返す。取り出せない
+    範囲は ``None``。``cached_only`` では cache だけを引き、エンジンへ要求しない（合成時の照合）。
+    文脈は ``core.pronunciation.sentence_bounds`` の文で、cache は
+    ``(provider, cache_version, surface, 前後)`` 単位。
+    """
+
+    provider: str
+
+    async def readings(
+        self,
+        text: str,
+        spans: Sequence[tuple[int, int]],
+        *,
+        cached_only: bool = False,
+    ) -> dict[tuple[int, int], str | None]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class EngineWord:
+    """エンジンのユーザー辞書の 1 語。``pronunciation`` はカタカナ。"""
+
+    word_id: str
+    surface: str
+    pronunciation: str
+
+
+@runtime_checkable
+class EngineDictionary(Protocol):
+    """エンジンのユーザー辞書（エンジン全体で共有される状態。§6 の辞書同期）。"""
+
+    provider: str
+
+    async def words(self) -> list[EngineWord]: ...
+
+    async def add(self, surface: str, pronunciation: str, accent: int | None = None) -> str: ...
+
+    async def update(
+        self, word_id: str, surface: str, pronunciation: str, accent: int | None = None
+    ) -> None: ...
+
+    async def delete(self, word_id: str) -> None: ...
+
+
 __all__ = [
     "DECISIONS",
     "AnswerStore",
     "Decision",
     "StoredAnswer",
     "DocumentProcessor",
+    "EngineDictionary",
+    "EngineWord",
+    "ProbeError",
+    "ReadingProbe",
     "PronunciationContext",
     "PronunciationMode",
     "ProposalBudget",

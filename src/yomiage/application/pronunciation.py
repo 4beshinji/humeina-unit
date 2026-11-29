@@ -10,23 +10,32 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Callable, MutableMapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, MutableMapping, Sequence
+from dataclasses import dataclass, replace
 
 from loguru import logger
 
 from ..core.identity import fingerprint
 from ..core.models import PlanWarning
-from ..core.pronunciation import REASON_PRIORITY, ReadingAnswer, ReadingTarget, TargetReason
+from ..core.pronunciation import (
+    REASON_PRIORITY,
+    ReadingAnswer,
+    ReadingTarget,
+    TargetReason,
+    is_kanji,
+    kana_key,
+)
 from ..core.text import STATIC_READINGS, ReadingSpan, TextDocument
 from ..ports.llm import StructuredLLM
 from ..ports.pronunciation import (
     AnswerStore,
     DocumentProcessor,
+    ProbeError,
     PronunciationContext,
     ProposalBudget,
     ReadingDetector,
     ReadingDictionary,
+    ReadingProbe,
     ReadingProposer,
 )
 
@@ -34,6 +43,11 @@ READING_PROPOSAL_INCOMPLETE = "READING_PROPOSAL_INCOMPLETE"
 READING_LLM_UNAVAILABLE = "READING_LLM_UNAVAILABLE"
 READING_ANSWER_CONFLICT = "READING_ANSWER_CONFLICT"
 READING_TARGETS_TRUNCATED = "READING_TARGETS_TRUNCATED"
+READING_PROBE_FAILED = "READING_PROBE_FAILED"
+#: 合成時に照合する読み（明示・ルビは常に置換するので含めない。§4.3）。
+MATCHABLE_ORIGINS = frozenset({"llm", "work_dictionary", "common_dictionary"})
+#: 既知の読みがあり、ほかの出現をエンジンの読みと突き合わせる読み（§4.1 の ENGINE_MISMATCH）。
+_KNOWN_ORIGINS = frozenset({"ruby", "work_dictionary", "common_dictionary"})
 #: ルビの伝播で記録する回答の proposer。LLM ではないので自動では適用しない。
 RUBY_PROPOSER = {"kind": "ruby", "prompt_version": "1"}
 
@@ -50,6 +64,8 @@ class PronunciationResult:
 
     document: TextDocument
     warnings: tuple[PlanWarning, ...] = ()
+    #: 問い合わせ・記録の対象にした target（probe の読みと上限の適用後）。
+    targets: tuple[ReadingTarget, ...] = ()
 
 
 class PronunciationService:
@@ -68,6 +84,8 @@ class PronunciationService:
         proposer_expected: bool = False,
         max_targets: int = 200,
         ruby_readings: Callable[[TextDocument], dict[str, str]] | None = None,
+        probes: Mapping[str, ReadingProbe] | None = None,
+        probe_policy: str = "batch",
     ) -> None:
         self.processor = processor
         self.dictionary = dictionary
@@ -84,8 +102,22 @@ class PronunciationService:
         self.max_targets = max_targets
         #: ルビの伝播（RUBY 理由の target）に使う、表層 → ルビの読み。
         self.ruby_readings = ruby_readings
-        #: エンジンの読みを照合できる実行か。BND-006 の probe が入るまでは常に False。
+        #: provider 名 → エンジンの読みの probe（§6）。
+        self.probes = dict(probes or {})
+        if probe_policy not in ("off", "batch", "always"):
+            raise ValueError(f"unknown probe policy: {probe_policy}")
+        self.probe_policy = probe_policy
+        #: probe が無くても probe がある実行として扱う（評価・``dict scan --assume-probe``）。
         self.probe_available = False
+
+    def probe_for(self, context: PronunciationContext) -> ReadingProbe | None:
+        """この実行で使う probe。``pronunciation.probe`` と実行の種類・provider で決まる。"""
+
+        if self.probe_policy == "off" or context.provider is None:
+            return None
+        if self.probe_policy == "batch" and context.mode == "interactive":
+            return None
+        return self.probes.get(context.provider)
 
     def identity(self) -> dict:
         """plan identity に入れる、読み補正の設定と proposer の識別情報。"""
@@ -129,17 +161,41 @@ class PronunciationService:
             self.processor.process_document(text), work_key=work_key
         )
         store = self.store if work_key else None
-        if self.proposer is None and not self.proposer_expected and store is None:
+        probe = self.probe_for(context)
+        if (
+            self.proposer is None
+            and not self.proposer_expected
+            and store is None
+            and probe is None
+        ):
             return PronunciationResult(document)
-        targets, truncated = self._limit(self.targets(document))
+        targets = self.targets(document)
+        warnings: list[PlanWarning] = []
+        probed = False
+        if probe is not None:
+            try:
+                targets = await self._probe(probe, document, targets)
+                probed = True
+            except ProbeError as exc:
+                logger.warning(f"Reading probe failed: {exc}")
+                warnings.append(
+                    PlanWarning(
+                        code=READING_PROBE_FAILED,
+                        message=(
+                            f"the {probe.provider} reading probe failed; readings are "
+                            "substituted without checking the engine"
+                        ),
+                        severity="info",
+                    )
+                )
+        targets, truncated = self._limit(targets, probed=probed)
         if not targets:
-            return PronunciationResult(document)
+            return PronunciationResult(document, tuple(warnings))
         current_key = proposer_key(self.proposer.identity()) if self.proposer else None
         stored = store.lookup(work_key, [t.key for t in targets]) if store else {}
         if store is not None and self._record_ruby(document, targets, stored, work_key, store):
             stored = store.lookup(work_key, [t.key for t in targets])
         readings, ask, conflicts = self._reuse(targets, stored, current_key)
-        warnings: list[PlanWarning] = []
         if truncated:
             warnings.append(
                 PlanWarning(
@@ -203,17 +259,80 @@ class PronunciationService:
             for target in targets
             if target.key in readings
         ]
-        return PronunciationResult(document.with_readings(spans), tuple(warnings))
+        return PronunciationResult(
+            document.with_readings(spans), tuple(warnings), tuple(targets)
+        )
 
-    def _limit(self, targets: list[ReadingTarget]) -> tuple[list[ReadingTarget], int]:
+    async def _probe(
+        self,
+        probe: ReadingProbe,
+        document: TextDocument,
+        targets: list[ReadingTarget],
+    ) -> list[ReadingTarget]:
+        """エンジンの読みを target に付け、既知の読みとの食い違いを ENGINE_MISMATCH にする。
+
+        同時に、合成時に照合する読み（辞書・LLM 由来）の範囲も probe して cache を満たす。
+        ルビの再出現のうち、エンジンがルビと同じに読む箇所は確認対象から外す。
+        """
+
+        original = document.original
+        known: dict[str, str] = {}
+        for reading in document.readings:
+            if reading.origin in _KNOWN_ORIGINS:
+                known.setdefault(reading.surface, reading.reading)
+        by_range = {(t.start, t.end): t for t in targets}
+        for surface in known:
+            start = original.find(surface)
+            while start >= 0:
+                end = start + len(surface)
+                standalone = not (start and is_kanji(original[start - 1])) and not (
+                    end < len(original) and is_kanji(original[end])
+                )
+                covered = any(
+                    start < r.end and r.start < end for r in document.readings
+                )
+                if standalone and not covered and (start, end) not in by_range:
+                    by_range[(start, end)] = ReadingTarget.at(
+                        original, start, end, [TargetReason.ENGINE_MISMATCH]
+                    )
+                start = original.find(surface, start + 1)
+        spans = [
+            *by_range,
+            *((r.start, r.end) for r in document.readings if r.origin in MATCHABLE_ORIGINS),
+        ]
+        engine = await probe.readings(original, list(dict.fromkeys(spans)))
+        result: list[ReadingTarget] = []
+        for span, target in by_range.items():
+            reading = engine.get(span)
+            if reading is not None:
+                target = replace(target, engine_reading=reading)
+            expected = known.get(target.surface)
+            if target.reasons == {TargetReason.ENGINE_MISMATCH} or TargetReason.RUBY in (
+                target.reasons
+            ):
+                if reading is not None and expected and kana_key(reading) == kana_key(expected):
+                    if _review_only(target) or target.reasons == {TargetReason.ENGINE_MISMATCH}:
+                        continue  # エンジンが既知の読みどおりに読む
+                elif reading is not None and expected:
+                    target = target.merged(
+                        replace(target, reasons=frozenset({TargetReason.ENGINE_MISMATCH}))
+                    )
+                elif target.reasons == {TargetReason.ENGINE_MISMATCH}:
+                    continue  # エンジンの読みが取れなければ食い違いとは言えない
+            result.append(target)
+        return result
+
+    def _limit(
+        self, targets: list[ReadingTarget], *, probed: bool = False
+    ) -> tuple[list[ReadingTarget], int]:
         """probe の無い実行では難読漢字だけの target を落とし、上限を理由の優先順で適用する。
 
         ルビの伝播だけの target は問い合わせないので上限に数えない。
         """
 
-        if not self.probe_available:
+        if not (probed or self.probe_available):
             targets = [t for t in targets if t.reasons != {TargetReason.RARE_KANJI}]
-        askable = [t for t in targets if t.reasons != {TargetReason.RUBY}]
+        askable = [t for t in targets if not _review_only(t)]
         if len(askable) <= self.max_targets:
             return targets, 0
         ranked = sorted(
@@ -221,7 +340,7 @@ class PronunciationService:
             key=lambda t: (min(REASON_PRIORITY[reason] for reason in t.reasons), t.start),
         )
         kept = {id(t) for t in ranked[: self.max_targets]}
-        limited = [t for t in targets if id(t) in kept or t.reasons == {TargetReason.RUBY}]
+        limited = [t for t in targets if id(t) in kept or _review_only(t)]
         return limited, len(askable) - self.max_targets
 
     def _record_ruby(
@@ -270,7 +389,7 @@ class PronunciationService:
         conflicts: set[str] = set()
         for target in targets:
             rows = stored.get(target.key, [])
-            if target.reasons == {TargetReason.RUBY} and not any(
+            if _review_only(target) and not any(
                 r.decision == "accepted" for r in rows
             ):
                 continue  # ルビの伝播だけの箇所は問い合わせない
@@ -303,6 +422,15 @@ class PronunciationService:
             if current_key is not None and all(r.proposer_key != current_key for r in rows):
                 ask.append(target)
         return readings, ask, len(conflicts)
+
+
+def _review_only(target: ReadingTarget) -> bool:
+    """ルビの伝播（とエンジンとの食い違い）だけの target。LLM には聞かず、確認対象にする。"""
+
+    return TargetReason.RUBY in target.reasons and target.reasons <= {
+        TargetReason.RUBY,
+        TargetReason.ENGINE_MISMATCH,
+    }
 
 
 # --- 英字語句のかな化（旧 LLMBackend.romanize*） -------------------------------------------
@@ -376,7 +504,9 @@ async def romanize_texts(
 
 
 __all__ = [
+    "MATCHABLE_ORIGINS",
     "READING_ANSWER_CONFLICT",
+    "READING_PROBE_FAILED",
     "READING_TARGETS_TRUNCATED",
     "RUBY_PROPOSER",
     "READING_LLM_UNAVAILABLE",

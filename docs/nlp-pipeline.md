@@ -66,6 +66,13 @@ flowchart TD
 | `numeric_unit` | 数字＋助数詞（一日・十分・一月・何分 など） | 同上 |
 | `rare_kanji` | 常用漢字表外の字を含む漢字列 | probe（エンジンの読み）が使える実行だけ。それ以外は聞かない |
 | `ruby` | ルビの付いた表層のルビ無しの再出現 | 聞かない。ルビの読みを回答ストアへ記録し、`dict review` で承認するまで適用しない |
+| `engine_mismatch`（自動） | probe がある実行で、ルビ・辞書の読みとエンジンの読みが食い違う出現 | ルビの再出現なら聞かずに確認対象にし、それ以外は聞く |
+
+probe（`pronunciation.probe`、現在は VOICEVOX）がある実行では、各 target にエンジンの読みを付ける。
+ルビの再出現のうちエンジンがルビどおりに読む箇所は確認対象から外す。probe が失敗しても読み解決は
+規則だけで完了し、plan warning `READING_PROBE_FAILED` を残す。合成時の照合（エンジンの読みと一致する
+辞書・LLM の読みは置換しない）は `SynthesisService` が provider ごとに行う
+（[設定](configuration.md)、[計画 §4.3](improvement/pronunciation-boundary-plan.md#43-合成時の照合エンジン依存の判断はここだけ)）。
 
 同形異音語表の確定規則（例: 「四月一日」の「一日」は「ついたち」）は組み込み辞書として適用し、
 利用者の辞書・ルビ・明示修正が同じ範囲にあればそちらを優先する。問い合わせ候補が

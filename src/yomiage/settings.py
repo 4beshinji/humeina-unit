@@ -580,6 +580,9 @@ class PronunciationSettings(BaseModel):
     apply_unconfirmed: bool = True
     max_items: int = Field(default=25, ge=1)
     max_requests: int = Field(default=20, ge=1)
+    #: エンジンの読みの取得（§6）。batch は ``dict scan`` と batch の分析で、always は
+    #: Reader でも行う。
+    probe: Literal["off", "batch", "always"] = "batch"
     #: 回答ストアと既定の辞書の置き場所。未指定時は ``storage.data_dir`` /
     #: ``YOMIAGE_DATA_DIR`` の ``pronunciation/``。
     store_dir: str | None = None
@@ -587,7 +590,7 @@ class PronunciationSettings(BaseModel):
     def resolved_store_dir(self) -> Path:
         return Path(self.store_dir) if self.store_dir else data_dir() / "pronunciation"
 
-    @field_validator("llm", mode="before")
+    @field_validator("llm", "probe", mode="before")
     @classmethod
     def _llm_off(cls, value: Any) -> Any:
         return _yaml_off(value)

@@ -13,43 +13,11 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ..core.pronunciation import kana_key
 from ..core.text import TextDocument
 
-_VOWEL_ROWS = {
-    "あ": "あかさたなはまやらわがざだばぱゃ",
-    "い": "いきしちにひみりぎじぢびぴ",
-    "う": "うくすつぬふむゆるぐずづぶぷゅ",
-    "え": "えけせてねへめれげぜでべぺ",
-    "お": "おこそとのほもよろをごぞどぼぽょ",
-}
-
-
-def phonetic_key(kana: str) -> str:
-    """表記ゆれ（カタカナ・長音記号・「おう/おお/えい」）を吸収した比較用の読み。
-
-    「きょう」「キョー」「きょお」は同じ、「せんせい」「センセー」も同じとみなす。
-    判定できない組み合わせは別の読みとして扱う（§4.3）。
-    """
-
-    text = "".join(
-        chr(ord(char) - 0x60) if "ァ" <= char <= "ヶ" else char
-        for char in kana
-        if char not in " 　・"
-    )
-    result: list[str] = []
-    last_vowel = ""
-    for char in text:
-        long = char == "ー" or (
-            (char == "う" and last_vowel in ("う", "お"))
-            or (char == "お" and last_vowel == "お")
-            or (char in ("い", "え") and last_vowel == "え")
-        )
-        if long and last_vowel:
-            result.append("ー")
-            continue
-        result.append(char)
-        last_vowel = next((v for v, row in _VOWEL_ROWS.items() if char in row), "")
-    return "".join(result)
+#: 互換名。比較規則は ``core.pronunciation.kana_key``（§6.1）。
+phonetic_key = kana_key
 
 
 @dataclass(frozen=True, slots=True)

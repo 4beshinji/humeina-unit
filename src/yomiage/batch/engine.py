@@ -369,6 +369,7 @@ class BatchEngine:
             }
         return SynthesisRequest(
             text=render_speech_text(utterance),
+            speech=utterance.text_content,
             voice_intent=intent,
             utterance_id=str(entry.index),
             provider=provider_name,
@@ -377,6 +378,19 @@ class BatchEngine:
             parameter_context=context,
             destination=f"{entry.index:04d}.wav",
             metadata=metadata,
+        )
+
+    def _reading_probes(self) -> dict[str, Any]:
+        """``pronunciation.probe`` が off でなければ、この mode の provider の probe を作る。"""
+
+        if self.speech_settings.pronunciation.probe == "off":
+            return {}
+        from ..adapters.pronunciation.voicevox_probe import build_reading_probes
+
+        return build_reading_probes(
+            self.config,
+            store_dir=self.speech_settings.pronunciation.resolved_store_dir(),
+            providers=(self.mode,),
         )
 
     # --- Phase A ---
@@ -395,6 +409,7 @@ class BatchEngine:
             analysis_strategy=self.analysis_strategy,
             voice_profile=self.voice_profile,
             url_policy=self.url_policy,
+            reading_probes=self._reading_probes(),
         )
         return await analyzer.analyze(
             url,

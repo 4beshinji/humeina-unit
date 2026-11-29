@@ -61,7 +61,9 @@ yomiage dict scan chapter.txt --no-llm
 ```
 
 `--work-id`、`--llm/--no-llm`（未指定なら `pronunciation.llm` に従う）、`--verbose/-v` を受け取り、
-検出理由ごとの件数と回答の状態（`resolved/pending` など）を表示します。
+検出理由ごとの件数と回答の状態（`resolved/pending` など）を表示します。`--provider voicevox` を付けると
+VOICEVOX の読みを probe し（`pronunciation.probe: off` なら無効）、エンジンの読みが取れた件数と
+`engine_mismatch`（ルビ・辞書の読みとエンジンの読みの食い違い）の件数も表示します。
 
 ### `yomiage dict review`
 
@@ -95,6 +97,22 @@ id の重複や未確認ファイルへの追記は、既存辞書を変更せ�
 
 `show` は共通・作品辞書の内容と回答ストアの件数を、`diff` は承認済み回答のうち辞書に無いもの（`+`）・
 読みが食い違うもの（`~`）を表示します。どちらも `--work-id` / `--source` を受け取ります。
+
+### `yomiage dict sync`
+
+確認済み辞書の surface 項目（前後の条件が無く、読みがかなのもの）を VOICEVOX のユーザー辞書へ反映します。
+
+```bash
+yomiage dict sync --provider voicevox --dry-run
+yomiage dict sync --provider voicevox --work-id work_xxx
+```
+
+エンジンのユーザー辞書はエンジン全体の状態なので、明示実行だけで同期し、読み上げや batch からは呼びません。
+既定は共通辞書だけで、`--work-id` / `--source` を付けるとその作品の辞書も加えます。登録した語の ID は
+`store_dir/sync/voicevox.json` に記録し、更新・削除はその語にだけ行います（GUI などで登録された語には
+触れません）。登録は VOICEVOX の既定の優先度で行うので、エンジンが既に知っている語の読みは変わりません
+（変えると複合語の読みまで変わるため。その語は合成時の置換で直します）。`--dry-run` は操作の一覧だけを
+表示します。
 
 ### `yomiage dict eval`
 

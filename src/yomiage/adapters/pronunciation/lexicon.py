@@ -7,28 +7,20 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from dataclasses import dataclass
 from functools import lru_cache
 
 import yaml
 
+from ...core.pronunciation import is_kanji
 from ...resource_loader import packaged_config_text
 
 HOMOGRAPH_KINDS = ("homograph", "numeric_unit")
 _KANA = re.compile(r"[ぁ-ゖー]+")
-_KANJI_NAME_PREFIXES = ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH")
 
 
 class ReadingResourceError(ValueError):
     """同梱の読み資源が壊れている。"""
-
-
-def is_kanji(char: str) -> bool:
-    """漢字（CJK 統合漢字・拡張・互換）と踊り字「々」「〆」「ヶ」を漢字列の一部とみなす。"""
-
-    name = unicodedata.name(char, "")
-    return char in "々〆ヶ" or name.startswith(_KANJI_NAME_PREFIXES)
 
 
 @dataclass(frozen=True, slots=True)

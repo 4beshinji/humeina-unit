@@ -10,6 +10,8 @@ pronunciation:
   llm: "off"               # "off" / propose。BND-011 の実測後に既定を見直す
   max_items: 25            # 1 要求あたりの target 数
   max_requests: 20         # 1 文書あたりの要求数
+  # エンジンの読みの取得（VOICEVOX）。"off" / batch（dict scan と batch の分析）/ always（Reader でも）
+  probe: batch
 
 # 演出（従）。話者・場面・感情の LLM 分析。トークン予算は llm.providers / llm.routes が正。
 expression:

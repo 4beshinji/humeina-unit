@@ -299,6 +299,7 @@ LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以
 | `pronunciation.max_items` | 25 | 一要求の target 数上限 |
 | `pronunciation.max_requests` | 20 | 一文書の要求数上限。超過分は未解決として plan warning |
 | `pronunciation.apply_unconfirmed` | true | 回答ストアの未確認（pending）の読みを当該 run に適用する |
+| `pronunciation.probe` | `batch` | エンジンの読みの取得（VOICEVOX）。`off` / `batch`（`dict scan --provider` と batch の分析）/ `always`（Reader でも） |
 | `pronunciation.store_dir` | null | 回答ストア・既定辞書の置き場所。未指定時 `storage.data_dir/pronunciation` |
 | `expression.content_kind` | `novel` | `plain` / `novel` / `script` |
 | `expression.policy` | `full` | `off` / `selective` / `full`（旧 `llm_policy` と同じ意味） |
@@ -308,6 +309,12 @@ LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以
 `dictionaries.common` を省略すると `store_dir/common.yaml`、`dictionaries.work` を省略すると作品ごとの
 `store_dir/works/{work_key}.yaml` を読む（`yomiage dict promote` の書き込み先と同じ）。LLM の回答は
 `store_dir/answers.sqlite3` に作品ごとに残り、同じ作品では再問い合わせしない。
+
+`probe` が有効な batch の分析では、VOICEVOX が各箇所をどう読むかを `/accent_phrases` で調べ、
+`store_dir/engine_readings.sqlite3` に engine の版ごとに記録する（前後の文字列は fingerprint だけ）。
+probe がある実行では難読漢字も問い合わせ、ルビの再出現はエンジンがルビどおりに読むなら確認対象から外す。
+合成時は、辞書・LLM 由来の読みのうちエンジン自身の読みと一致するものを置換せずエンジンのアクセントを残す
+（明示・ルビ由来の読みは常に置換する）。記録が無い・エンジンに繋がらない場合は従来どおり置換する。
 
 窓の文脈長は `llm.providers.*.context_tokens`（route 上の候補 provider の最小値）と
 `llm.limits.context_safety_ratio`、出力上限は `llm.routes.*.max_output_tokens` が正になる。

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import typer
 from ...adapters.persistence.pronunciation import DictionaryEntry, PronunciationDictionary
 from ...adapters.pronunciation.answer_store import SQLiteAnswerStore
 from ...core.identity import fingerprint, pronunciation_work_key
+from ...core.pronunciation import TargetReason
 from ...ports.pronunciation import PronunciationContext, StoredAnswer
 from . import common
 
@@ -90,6 +92,11 @@ def dict_scan(
     llm: bool | None = typer.Option(
         None, "--llm/--no-llm", help="LLM に問い合わせる（既定は pronunciation.llm に従う）"
     ),
+    provider: str | None = typer.Option(
+        None,
+        "--provider",
+        help="この合成エンジンの読みを probe して照合する（voicevox。probe: off なら無効）",
+    ),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """問い合わせ候補を検出し、LLM の回答を回答ストアへ記録する（読み上げはしない）。"""
@@ -113,16 +120,25 @@ def dict_scan(
 
     async def _run() -> None:
         mount = create_llm_service(config) if use_llm else None
+        probes = {}
+        if provider and speech.pronunciation.probe != "off":
+            from ...adapters.pronunciation.voicevox_probe import build_reading_probes
+
+            probes = build_reading_probes(
+                config,
+                store_dir=speech.pronunciation.resolved_store_dir(),
+                providers=(provider,),
+            )
         try:
             text = await _load_text(source)
-            analyzer = NLPAnalyzer(llm=mount, speech_settings=speech)
+            analyzer = NLPAnalyzer(llm=mount, speech_settings=speech, reading_probes=probes)
             service = analyzer.pronunciation
             document = service.dictionary.apply(
                 service.processor.process_document(text), work_key=work_key
             )
             targets = service.targets(document)
             result = await service.resolve(
-                text, PronunciationContext(work_key=work_key, mode="scan")
+                text, PronunciationContext(work_key=work_key, provider=provider, mode="scan")
             )
         finally:
             close = getattr(mount, "close", None)
@@ -138,6 +154,10 @@ def dict_scan(
         typer.echo(f"answers: {len(rows)}")
         for status, count in sorted(statuses.items()):
             typer.echo(f"  {status}: {count}")
+        if probes:
+            probed = [t for t in result.targets if t.engine_reading is not None]
+            mismatch = sum(TargetReason.ENGINE_MISMATCH in t.reasons for t in result.targets)
+            typer.echo(f"engine readings ({provider}): {len(probed)}, engine_mismatch: {mismatch}")
         for warning in result.warnings:
             typer.echo(f"warning: {warning.code}: {warning.message}")
 
@@ -330,6 +350,91 @@ def dict_diff(
         typer.echo(f"{marker} {key}  {_context(head)}  {known_text} -> {accepted_text}")
     if not differences:
         typer.echo("no differences")
+
+
+SYNC_PROVIDERS = ("voicevox",)
+
+
+@dict_app.command("sync")
+def dict_sync(
+    provider: str = typer.Option(..., "--provider", help="同期先のエンジン（voicevox）"),
+    work_id: str | None = typer.Option(
+        None, "--work-id", help="この作品の辞書も同期する（既定は共通辞書だけ）"
+    ),
+    source: str | None = typer.Option(None, "--source", help=SOURCE_HELP),
+    dry_run: bool = typer.Option(False, "--dry-run", help="行う操作を表示するだけ"),
+) -> None:
+    """確認済み辞書の surface 項目をエンジンのユーザー辞書へ反映する（明示実行のみ）。
+
+    更新・削除は yomiage が登録した語だけに行い、GUI などで登録された語には触れない。
+    エンジン辞書はエンジン全体の状態なので、作品辞書は ``--work-id`` を指定したときだけ同期する。
+    """
+
+    from ...adapters.pronunciation.voicevox_probe import VoicevoxDictionary, voicevox_client
+    from ...application.engine_dictionary import apply_sync, desired_words, plan_sync
+    from ...ports.pronunciation import ProbeError
+    from ...utils.atomic_io import atomic_write_json
+
+    if provider not in SYNC_PROVIDERS:
+        raise typer.BadParameter(
+            f"dict sync supports {', '.join(SYNC_PROVIDERS)}", param_hint="--provider"
+        )
+    config = common.load_config()
+    speech = _speech(config)
+    work_key = work_id or (_source_key(source) if source else None)
+    entries = list(PronunciationDictionary.load(_dictionary_path(speech, "common", "-")))
+    if work_key:
+        entries += PronunciationDictionary.load(_dictionary_path(speech, "work", work_key))
+    desired, skipped = desired_words(entries)
+    state_path = speech.pronunciation.resolved_store_dir() / "sync" / f"{provider}.json"
+    state: dict = {}
+    if state_path.exists():
+        try:
+            data = json.loads(state_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            typer.echo(f"cannot read {state_path}: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        if data.get("schema_version") != 1 or not isinstance(data.get("words"), dict):
+            typer.echo(f"unsupported sync record: {state_path}", err=True)
+            raise typer.Exit(1)
+        state = data["words"]
+    dictionary = VoicevoxDictionary(voicevox_client(config))
+
+    def save(words: dict) -> None:
+        atomic_write_json(
+            state_path, {"schema_version": 1, "provider": provider, "words": words}
+        )
+
+    async def _run() -> None:
+        try:
+            engine = {word.word_id: word.pronunciation for word in await dictionary.words()}
+        except ProbeError as exc:
+            typer.echo(f"cannot read the {provider} user dictionary: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        plan = plan_sync(desired, state, engine)
+        for word in plan.add:
+            typer.echo(f"+ {word.surface} -> {word.pronunciation}")
+        for _, word in plan.update:
+            typer.echo(f"~ {word.surface} -> {word.pronunciation}")
+        for _, surface in plan.delete:
+            typer.echo(f"- {surface}")
+        for surface, reason in skipped:
+            typer.echo(f"  skip {surface} ({reason})")
+        typer.echo(
+            f"add {len(plan.add)}, update {len(plan.update)}, delete {len(plan.delete)}, "
+            f"unchanged {plan.unchanged}, skipped {len(skipped)}"
+        )
+        if dry_run:
+            return
+        state_path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            save(await apply_sync(dictionary, plan, state))
+        except ProbeError as exc:
+            save(getattr(exc, "partial_state", state))
+            typer.echo(f"sync stopped: {exc}; finished operations were recorded", err=True)
+            raise typer.Exit(1) from exc
+
+    asyncio.run(_run())
 
 
 def _provider_config(config: dict, spec: str) -> tuple[str, dict]:

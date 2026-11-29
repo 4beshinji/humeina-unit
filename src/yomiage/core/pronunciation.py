@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -160,6 +162,72 @@ class ReadingAnswer:
         object.__setattr__(self, "proposer", MappingProxyType(dict(self.proposer)))
 
 
+# --- エンジンの読みとの照合（§4.3 / §6.1） ----------------------------------------------------
+
+_VOWEL_ROWS = {
+    "あ": "あかさたなはまやらわがざだばぱゃ",
+    "い": "いきしちにひみりぎじぢびぴ",
+    "う": "うくすつぬふむゆるぐずづぶぷゅ",
+    "え": "えけせてねへめれげぜでべぺ",
+    "お": "おこそとのほもよろをごぞどぼぽょ",
+}
+#: エンジンが出さない表記をエンジンの表記へ寄せる（§6.1 の実測）。
+_ENGINE_SPELLING = str.maketrans({"ぢ": "じ", "づ": "ず", "ゔ": "ぶ"})
+_V_SYLLABLES = {"ぶぁ": "ば", "ぶぃ": "び", "ぶぇ": "べ", "ぶぉ": "ぼ"}
+
+
+def kana_key(kana: str) -> str:
+    """表記ゆれを吸収した比較用の読み（§6.1）。判定できない組み合わせは別の読みのまま。
+
+    カタカナはひらがなに、「きょう」「キョー」「きょお」、「せんせい」「センセー」は同じに、
+    「ぢ」「づ」「ヴ」はエンジンの表記（じ・ず・バ行）にそろえる。
+    """
+
+    text = "".join(
+        chr(ord(char) - 0x60) if "ァ" <= char <= "ヶ" else char
+        for char in kana
+        if char not in " 　・"
+    ).translate(_ENGINE_SPELLING)
+    for spelled, engine in _V_SYLLABLES.items():
+        text = text.replace(spelled, engine)
+    result: list[str] = []
+    last_vowel = ""
+    for char in text:
+        long = char == "ー" or (
+            (char == "う" and last_vowel in ("う", "お"))
+            or (char == "お" and last_vowel == "お")
+            or (char in ("い", "え") and last_vowel == "え")
+        )
+        if long and last_vowel:
+            result.append("ー")
+            continue
+        result.append(char)
+        last_vowel = next((v for v, row in _VOWEL_ROWS.items() if char in row), "")
+    return "".join(result)
+
+
+_KANJI_NAME_PREFIXES = ("CJK UNIFIED IDEOGRAPH", "CJK COMPATIBILITY IDEOGRAPH")
+
+
+def is_kanji(char: str) -> bool:
+    """漢字（CJK 統合漢字・拡張・互換）と踊り字「々」「〆」「ヶ」を漢字列の一部とみなす。"""
+
+    name = unicodedata.name(char, "")
+    return char in "々〆ヶ" or name.startswith(_KANJI_NAME_PREFIXES)
+
+
+#: probe と合成時の照合で共通に使う文の区切り。句点に加えてかぎ括弧でも区切る（§6.1）。
+_SENTENCE_BOUNDARY = re.compile(r"[。！？!?\n「」『』]")
+
+
+def sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
+    """``text[start:end]`` を含む文の範囲。区切り文字は文に含めない。"""
+
+    head = max((m.end() for m in _SENTENCE_BOUNDARY.finditer(text, 0, start)), default=0)
+    match = _SENTENCE_BOUNDARY.search(text, end)
+    return head, match.start() if match else len(text)
+
+
 __all__ = [
     "KEY_CONTEXT_CHARS",
     "OCCURRENCE_REASONS",
@@ -169,5 +237,8 @@ __all__ = [
     "ReadingTarget",
     "TargetReason",
     "TargetScope",
+    "is_kanji",
+    "kana_key",
+    "sentence_bounds",
     "target_key",
 ]

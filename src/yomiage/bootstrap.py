@@ -227,6 +227,23 @@ def create_synthesis_service(
         cache=cache,
         artifact_store=artifact_store,
         metrics=metrics,
+        reading_probes=_reading_probes(config, adapted),
+    )
+
+
+def _reading_probes(config: Any, providers: Mapping[str, Any]) -> dict[str, Any]:
+    """合成時の読みの照合（ADR-0004 §4.3）に使う probe。設定が無い・probe: off なら作らない。"""
+
+    if config is None:
+        return {}
+    from .adapters.pronunciation.voicevox_probe import build_reading_probes
+    from .settings import SpeechSettings
+
+    settings = SpeechSettings.from_config(config).pronunciation
+    if settings.probe == "off":
+        return {}
+    return build_reading_probes(
+        config, store_dir=settings.resolved_store_dir(), providers=tuple(providers)
     )
 
 

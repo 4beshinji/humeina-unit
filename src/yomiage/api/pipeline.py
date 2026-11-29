@@ -184,6 +184,7 @@ class Pipeline:
             result = await self._bridge.service.synthesize(
                 SynthesisRequest(
                     text=render_speech_text(utterance),
+                    speech=utterance.text_content,
                     voice_intent=intent,
                     utterance_id=utterance.id,
                     scene=utterance.scene,

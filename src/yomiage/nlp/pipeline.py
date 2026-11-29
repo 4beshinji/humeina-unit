@@ -6,6 +6,7 @@ TextProcessor → TextSplitter → TextClassifier → SpeakerExtractor → Scene
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,7 +30,7 @@ from ..core.models import PlanWarning
 from ..core.text import TextDocument
 from ..llm.budgeting import TokenBudget
 from ..ports.llm import StructuredLLM
-from ..ports.pronunciation import PronunciationContext, ProposalBudget
+from ..ports.pronunciation import PronunciationContext, ProposalBudget, ReadingProbe
 from ..settings import AnalysisSettings, SpeechSettings
 from .classifier import SegmentType, TextClassifier
 from .scene_analyzer import AnalyzedSegment, SceneAnalyzer
@@ -87,6 +88,7 @@ class NLPAnalyzer:
         pronunciation: PronunciationService | None = None,
         expression: ExpressionService | None = None,
         speech_settings: SpeechSettings | None = None,
+        reading_probes: Mapping[str, ReadingProbe] | None = None,
     ):
         explicit_settings = speech_settings is not None or analysis_settings is not None
         if speech_settings is None:
@@ -125,6 +127,7 @@ class NLPAnalyzer:
         mount = None
         if pronunciation_settings.llm != "off":
             mount = llm if llm is not None else getattr(scene_analyzer, "llm", None)
+        self._reading_probes = dict(reading_probes or {})
         self.pronunciation = pronunciation or self._default_pronunciation(mount)
         self.expression = expression or ExpressionService(
             classifier=self._classifier,
@@ -173,6 +176,8 @@ class NLPAnalyzer:
             proposer_expected=settings.llm != "off",
             max_targets=settings.max_targets,
             ruby_readings=RubyPropagationDetector.ruby_readings,
+            probes=self._reading_probes,
+            probe_policy=settings.probe,
         )
 
     @property

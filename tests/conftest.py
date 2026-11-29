@@ -16,3 +16,19 @@ def isolated_runtime_directories(request, monkeypatch: pytest.MonkeyPatch, tmp_p
         "YOMIAGE_DATA_DIR", "YOMIAGE_OUTPUT_DIR", "YOMIAGE_ENV_FILE", "VOISONA_SHARED_DIR",
     ):
         monkeypatch.delenv(name, raising=False)
+    # 単体テストはローカルで動いている合成エンジンに読みの probe を送らない（ADR-0004 §6）。
+    # transport を注入したテストはそのまま動く。
+    from yomiage.adapters.pronunciation import voicevox_probe
+
+    original = voicevox_probe.VoicevoxClient.session
+
+    def offline(self):
+        if self._transport is not None:
+            return original(self)
+
+        async def refuse(method, path, params):
+            raise voicevox_probe.ProbeError("engine access is disabled in unit tests")
+
+        return voicevox_probe.VoicevoxClient(transport=refuse).session()
+
+    monkeypatch.setattr(voicevox_probe.VoicevoxClient, "session", offline)
