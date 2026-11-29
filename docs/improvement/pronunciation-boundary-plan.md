@@ -868,6 +868,18 @@ VOICEVOX ENGINE 0.25.2 の実測）、probe なし（難読漢字 3 箇所は問
 - `--accept-agreed` の推奨値は 2（Claude と Codex の両方が同じ読み）。この条件での不一致は
   上の 2 箇所だけだった。
 
+### 11.2 OpenCode Go の失敗の原因（2026-11-29）
+
+- `deepseek-v4-flash`: HTTP 400「OpenCode Go に含まれない」。`kimi-k2.6`: HTTP 410「deprecated」。
+  どちらも `llm/catalog.py`（2026-08-29 の一覧）が古いのが原因で、読み提案の問題ではない。
+- `qwen3.8-flash` の窓の失敗: 応答が thinking だけで、出力上限（`min_output_tokens` 2048）を使い切って
+  `stop_reason=max_tokens` になり、本文が空だった。数字＋助数詞の文書（十分・一分・一月）で毎回起きる。
+  - 上限を 8192 にしても同じ窓は 81 秒考えて上限に達した。残りの窓は 1 要求 4〜12 秒で、直した 3・壊した 0。
+  - thinking を無効にすると（`thinking: {type: disabled}`）全窓が 1.6〜3.6 秒で成功し、直した 4・壊した 1
+    （保留 0%）。glm-5.3-flash（3/1）と同程度。
+- 失敗した窓の target は未解決として記録されないので、次の run でも再び問い合わせる。thinking ありの
+  qwen3.8-flash を既定にすると、BND-011 の受入（2 回目の要求 0）を数字を含む作品で満たせない。
+
 ## 12. 保留事項
 
 - 同形異音語リストの初期内容と保守方法（作品ジャンルで偏る）。
