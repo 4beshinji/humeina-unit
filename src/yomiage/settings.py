@@ -20,10 +20,13 @@
 from __future__ import annotations
 
 import re
+import warnings
+from collections.abc import Mapping
 from copy import deepcopy
 from pathlib import Path
 from typing import Any, Literal
 
+from loguru import logger
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -271,11 +274,11 @@ def _default_llm_providers() -> dict[str, LLMProviderSettings]:
         "local": LLMProviderSettings(enabled=False, min_output_tokens=512),
         "opencode_go": LLMProviderSettings(
             type="opencode_go",
-            base_url="https://opencode.ai/zen/go/v1",
-            model="qwen3.8-flash",
+            base_url="https://opencode.ai/inference/go",
+            model="deepseek-v4.1-flash",
             protocol="auto",
             context_tokens=131072,
-            min_output_tokens=2048,
+            min_output_tokens=8192,
         ),
     }
 
@@ -287,9 +290,9 @@ class LLMSettings(BaseModel):
 
     enabled: StrictBool = True
     backend: LLMBackendName = "opencode_go"
-    url: StrictStr | None = "https://opencode.ai/zen/go/v1"
+    url: StrictStr | None = "https://opencode.ai/inference/go"
     api_key: SecretStr | None = None
-    model: StrictStr | None = "qwen3.8-flash"
+    model: StrictStr | None = "deepseek-v4.1-flash"
     summary_model: StrictStr | None = None
     providers: dict[str, LLMProviderSettings] = Field(default_factory=_default_llm_providers)
     routes: dict[str, dict[str, Any]] = Field(
@@ -537,8 +540,144 @@ RuntimePaths = StorageSettings
 SettingsPaths = StorageSettings
 
 
+# --- 読み補正・演出の設定（ADR-0004 §8） -----------------------------------------------------
+
+#: 検出器（ADR-0004 §5）。``engine_mismatch`` は probe（BND-006）が使えるときに自動で加わる。
+DetectorName = Literal["explicit", "latin", "homograph", "numeric_unit", "rare_kanji", "ruby"]
+
+
+def _yaml_off(value: Any) -> Any:
+    """YAML 1.1 では ``off`` が ``False`` に解釈されるため、文字列の off へ戻す。"""
+
+    return "off" if value is False else value
+
+
+class DictionaryPaths(BaseModel):
+    """確認済み辞書の場所。作品辞書は共通辞書より優先する。"""
+
+    model_config = ConfigDict(extra="forbid")
+    common: str | None = None
+    work: str | None = None
+
+
+class PronunciationSettings(BaseModel):
+    """読み補正（主）の設定。"""
+
+    model_config = ConfigDict(extra="forbid")
+    dictionaries: DictionaryPaths = Field(default_factory=DictionaryPaths)
+    detect: tuple[DetectorName, ...] = (
+        "explicit",
+        "latin",
+        "homograph",
+        "numeric_unit",
+        "rare_kanji",
+        "ruby",
+    )
+    #: 1 文書あたりの問い合わせ対象の上限。超過分は理由の優先順で切り、warning に件数を出す。
+    max_targets: int = Field(default=200, ge=1)
+    llm: Literal["off", "propose"] = "propose"
+    #: 未確認（pending）の LLM 回答を当該 run に適用する。確認済みは常に適用する。
+    apply_unconfirmed: bool = True
+    max_items: int = Field(default=25, ge=1)
+    max_requests: int = Field(default=20, ge=1)
+    #: エンジンの読みの取得（§6）。batch は ``dict scan`` と batch の分析で、always は
+    #: Reader でも行う。
+    probe: Literal["off", "batch", "always"] = "batch"
+    #: 回答ストアと既定の辞書の置き場所。未指定時は ``storage.data_dir`` /
+    #: ``YOMIAGE_DATA_DIR`` の ``pronunciation/``。
+    store_dir: str | None = None
+
+    def resolved_store_dir(self) -> Path:
+        return Path(self.store_dir) if self.store_dir else data_dir() / "pronunciation"
+
+    @field_validator("llm", "probe", mode="before")
+    @classmethod
+    def _llm_off(cls, value: Any) -> Any:
+        return _yaml_off(value)
+
+
+class ExpressionSettings(BaseModel):
+    """演出（従）の設定。``policy`` の意味は旧 ``analysis.llm_policy`` と同じ。"""
+
+    model_config = ConfigDict(extra="forbid")
+    content_kind: Literal["plain", "novel", "script"] = "novel"
+    policy: Literal["off", "selective", "full"] = "off"
+    max_items: int = Field(default=25, ge=1)
+    max_requests: int = Field(default=100, ge=1)
+
+    @field_validator("policy", mode="before")
+    @classmethod
+    def _policy_off(cls, value: Any) -> Any:
+        return _yaml_off(value)
+
+
+class SpeechSettings(BaseModel):
+    """読み補正と演出の設定の組。LLM を装備するかどうかはここから決まる。"""
+
+    model_config = ConfigDict(extra="forbid")
+    pronunciation: PronunciationSettings = Field(default_factory=PronunciationSettings)
+    expression: ExpressionSettings = Field(default_factory=ExpressionSettings)
+
+    @property
+    def llm_consumers(self) -> tuple[str, ...]:
+        """LLM を要求する消費者名（health の表示と遅延装備の判定に使う）。"""
+
+        consumers: list[str] = []
+        if self.pronunciation.llm != "off":
+            consumers.append("pronunciation")
+        if self.expression.policy != "off":
+            consumers.append("expression")
+        return tuple(consumers)
+
+    @property
+    def needs_llm(self) -> bool:
+        return bool(self.llm_consumers)
+
+    def identity(self) -> dict:
+        """plan identity に入れる設定。実行環境のパス（``store_dir``）は含めない。"""
+
+        return self.model_dump(mode="json", exclude={"pronunciation": {"store_dir"}})
+
+    @classmethod
+    def from_config(cls, config: Any) -> SpeechSettings:
+        """raw dict・型付き ``Settings`` のどちらからでも作る。旧 ``analysis`` は変換する。"""
+
+        if isinstance(config, SpeechSettings):
+            return config
+        if isinstance(config, BaseModel) and not isinstance(config, Mapping):
+            pronunciation = getattr(config, "pronunciation", None)
+            expression = getattr(config, "expression", None)
+            if isinstance(pronunciation, PronunciationSettings) and isinstance(
+                expression, ExpressionSettings
+            ):
+                return cls(pronunciation=pronunciation, expression=expression)
+            config = config.model_dump(mode="python")
+        layer = migrate_analysis_layer(config if isinstance(config, Mapping) else {})
+        pronunciation = dict(layer.get("pronunciation") or {})
+        storage = layer.get("storage")
+        if not pronunciation.get("store_dir") and isinstance(storage, Mapping):
+            root = storage.get("data_dir") or storage.get("data")
+            if isinstance(root, (str, Path)) and str(root):
+                pronunciation["store_dir"] = str(Path(root) / "pronunciation")
+        return cls.model_validate(
+            {"pronunciation": pronunciation, "expression": layer.get("expression") or {}}
+        )
+
+    @classmethod
+    def from_analysis(cls, analysis: AnalysisSettings) -> SpeechSettings:
+        """旧 ``AnalysisSettings``（SDK の公開契約）を §8.2 の表で変換する。"""
+
+        return cls.from_config({"analysis": analysis.model_dump(mode="python")})
+
+
 class AnalysisSettings(BaseModel):
-    """発話分析の設定。未指定の旧設定はnovel/fullとして読み取る。"""
+    """旧発話分析設定（非推奨・BND-008 で削除）。
+
+    新コードは ``SpeechSettings`` を使う。SDK の ``AnalyzerConfig.analysis`` と旧 YAML の
+    ``analysis`` 節を受け取るための入力型として残し、``SpeechSettings.from_analysis`` で変換する。
+    ``context_tokens`` / ``context_safety_ratio`` / ``max_output_tokens`` は使われず、
+    LLM provider の設定（``llm.providers.*.context_tokens`` など）が正になる。
+    """
 
     model_config = ConfigDict(extra="forbid")
     content_kind: Literal["plain", "novel", "script"] = "novel"
@@ -562,14 +701,165 @@ class AnalysisSettings(BaseModel):
 
     @classmethod
     def from_config(cls, config) -> AnalysisSettings:
-        raw = config.get("analysis", {})
+        """旧 ``analysis`` 節、無ければ新設定から作る読み取り専用の互換 view。"""
+
+        raw = config.get("analysis") if isinstance(config, Mapping) else None
         if isinstance(raw, cls):
             return raw
-        # YAML 1.1ではoffがFalseに解釈されるため明示的に正規化する。
-        raw = dict(raw)
-        if raw.get("llm_policy") is False:
-            raw["llm_policy"] = "off"
-        return cls.model_validate(raw)
+        if isinstance(raw, Mapping):
+            return cls.model_validate(dict(raw))
+        return cls.from_speech(SpeechSettings.from_config(config))
+
+    @classmethod
+    def from_speech(cls, speech: SpeechSettings) -> AnalysisSettings:
+        """新設定の互換 view。読み LLM だけを有効にした組は旧設定で表せず、
+        ``llm_policy`` は演出の ``policy`` を写す。"""
+
+        pronunciation, expression = speech.pronunciation, speech.expression
+        return cls(
+            content_kind=expression.content_kind,
+            llm_policy=expression.policy,
+            common_dictionary=pronunciation.dictionaries.common,
+            work_dictionary=pronunciation.dictionaries.work,
+            suggest_readings="latin" in pronunciation.detect,
+            max_items=expression.max_items,
+            max_requests=expression.max_requests,
+        )
+
+
+_LEGACY_ANALYSIS_DEFAULTS = AnalysisSettings().model_dump(mode="python")
+_LEGACY_BUDGET_KEYS = ("context_tokens", "context_safety_ratio", "max_output_tokens")
+#: 新キー（section, key）→ その値を決める旧キー。新旧併記で無視した旧キーの報告に使う。
+_NEW_KEY_SOURCES = {
+    ("pronunciation", "dictionaries"): ("common_dictionary", "work_dictionary"),
+    ("pronunciation", "detect"): ("suggest_readings",),
+    ("pronunciation", "llm"): ("llm_policy",),
+    ("pronunciation", "max_items"): ("max_items",),
+    ("pronunciation", "max_requests"): ("max_requests",),
+    ("expression", "content_kind"): ("content_kind",),
+    ("expression", "policy"): ("llm_policy",),
+    ("expression", "max_items"): ("max_items",),
+    ("expression", "max_requests"): ("max_requests",),
+}
+_emitted_migration_warnings: set[str] = set()
+
+
+def _warn_once(message: str) -> None:
+    if message in _emitted_migration_warnings:
+        return
+    _emitted_migration_warnings.add(message)
+    logger.warning(message)
+    warnings.warn(message, DeprecationWarning, stacklevel=4)
+
+
+def _legacy_analysis_sections(analysis: Mapping[str, Any]) -> tuple[dict, dict]:
+    """旧 ``analysis`` 節を §8.2 の表で新しい二つの節へ変換する。
+
+    書かれていない旧キーは旧既定値で補う（旧設定の利用者の挙動を保つ）。
+    """
+
+    legacy = AnalysisSettings.model_validate(
+        {**_LEGACY_ANALYSIS_DEFAULTS, **{k: v for k, v in analysis.items()}}
+    )
+    pronunciation = {
+        "dictionaries": {"common": legacy.common_dictionary, "work": legacy.work_dictionary},
+        "detect": ["explicit", "latin"] if legacy.suggest_readings else ["explicit"],
+        "llm": "off" if legacy.llm_policy == "off" else "propose",
+        # 旧設定では読み提案と演出が同じ窓・要求上限を共有していた。
+        "max_items": legacy.max_items,
+        "max_requests": legacy.max_requests,
+    }
+    expression = {
+        "content_kind": legacy.content_kind,
+        "policy": legacy.llm_policy,
+        "max_items": legacy.max_items,
+        "max_requests": legacy.max_requests,
+    }
+    if "reading_proposals" in analysis and analysis["reading_proposals"]:
+        _warn_once(
+            "analysis.reading_proposals is no longer written; reading answers are kept by the "
+            "pronunciation answer store"
+        )
+    changed_budget = [
+        key
+        for key in _LEGACY_BUDGET_KEYS
+        if key in analysis and getattr(legacy, key) != _LEGACY_ANALYSIS_DEFAULTS[key]
+    ]
+    if changed_budget:
+        _warn_once(
+            "analysis."
+            + ", analysis.".join(changed_budget)
+            + " are ignored; token budgets come from llm.providers.*.context_tokens, "
+            "llm.limits.context_safety_ratio and llm.routes.*.max_output_tokens"
+        )
+    return pronunciation, expression
+
+
+#: 旧 task 名 → 新 task 名（ADR-0004 §7.1）。旧名の route は 1 リリースの間だけ変換する。
+LLM_TASK_ALIASES = {"romanization": "reading_proposal"}
+
+
+def _migrate_route_aliases(layer: dict[str, Any]) -> None:
+    """一つの設定層の ``llm.routes`` にある旧 task 名を新 task 名へ移す（同じ層の新名を優先）。"""
+
+    llm = layer.get("llm")
+    routes = llm.get("routes") if isinstance(llm, Mapping) else None
+    if not isinstance(routes, Mapping):
+        return
+    routes = dict(routes)
+    for old, new in LLM_TASK_ALIASES.items():
+        if old not in routes:
+            continue
+        value = routes.pop(old)
+        if new in routes:
+            _warn_once(f"ignored llm.routes.{old} because llm.routes.{new} is set")
+        else:
+            routes[new] = value
+            _warn_once(f"llm.routes.{old} is deprecated; use llm.routes.{new}")
+    layer["llm"] = {**llm, "routes": routes}
+
+
+def migrate_analysis_layer(layer: Mapping[str, Any]) -> dict[str, Any]:
+    """一つの設定層の旧 ``analysis`` 節を ``pronunciation`` / ``expression`` へ変換する。
+
+    同じ層に新キーも書かれていれば新キーを優先し、無視した旧キーを warning に出す。
+    packaged・利用者・overrides の各層を merge 前に別々に変換することで、利用者が書いた
+    旧キーがパッケージ既定値の新キーに負けないようにする。
+    """
+
+    result = deepcopy(dict(layer))
+    _migrate_route_aliases(result)
+    analysis = result.pop("analysis", None)
+    if analysis is None:
+        return result
+    if isinstance(analysis, AnalysisSettings):
+        analysis = analysis.model_dump(mode="python", exclude_unset=True)
+    if not isinstance(analysis, Mapping):
+        raise ValueError("analysis must be a mapping")
+    converted = dict(zip(("pronunciation", "expression"), _legacy_analysis_sections(analysis)))
+    ignored: set[str] = set()
+    for section, values in converted.items():
+        explicit = result.get(section)
+        if explicit is None:
+            result[section] = values
+            continue
+        if not isinstance(explicit, Mapping):
+            raise ValueError(f"{section} must be a mapping")
+        for key in explicit:
+            ignored.update(
+                name for name in _NEW_KEY_SOURCES.get((section, key), ()) if name in analysis
+            )
+        result[section] = _merge_dict(values, dict(explicit))
+    _warn_once(
+        "analysis.* is deprecated; converted to pronunciation.* and expression.* "
+        "(see docs/migration.md)"
+    )
+    if ignored:
+        _warn_once(
+            "ignored analysis." + ", analysis.".join(sorted(ignored))
+            + " because pronunciation.* / expression.* set the same values"
+        )
+    return result
 
 
 class Settings(BaseModel):
@@ -588,7 +878,8 @@ class Settings(BaseModel):
         validation_alias=AliasChoices("providers", "provider"),
     )
     llm: LLMSettings = Field(default_factory=LLMSettings)
-    analysis: AnalysisSettings = Field(default_factory=AnalysisSettings)
+    pronunciation: PronunciationSettings = Field(default_factory=PronunciationSettings)
+    expression: ExpressionSettings = Field(default_factory=ExpressionSettings)
     batch: BatchSettings = Field(default_factory=BatchSettings)
     server: ServerSettings = Field(default_factory=ServerSettings)
     storage: StorageSettings = Field(
@@ -613,6 +904,8 @@ class Settings(BaseModel):
                     "server",
                     "storage",
                     "paths",
+                    "pronunciation",
+                    "expression",
                 )
             )
             legacy_sections = set(data).intersection((*_PROVIDER_NAMES, "ollama", "paths"))
@@ -687,6 +980,18 @@ class Settings(BaseModel):
         )
 
     @property
+    def speech(self) -> SpeechSettings:
+        """読み補正・演出の設定の組。"""
+
+        return SpeechSettings(pronunciation=self.pronunciation, expression=self.expression)
+
+    @property
+    def analysis(self) -> AnalysisSettings:
+        """非推奨の読み取り専用互換 view（BND-008 で削除）。"""
+
+        return AnalysisSettings.from_speech(self.speech)
+
+    @property
     def provider(self) -> ProvidersSettings:
         """単数名を使う既存呼び出し向けの読み取り専用alias."""
 
@@ -751,7 +1056,9 @@ class Settings(BaseModel):
         result["tts"] = self.tts.model_dump(mode="python")
         result.update(self.providers.to_legacy_dict())
         result["llm"] = self.llm.to_config_dict()
-        result["analysis"] = self.analysis.model_dump(mode="python")
+        result["pronunciation"] = self.pronunciation.model_dump(mode="python")
+        result["pronunciation"]["detect"] = list(self.pronunciation.detect)
+        result["expression"] = self.expression.model_dump(mode="python")
         result["batch"] = self.batch.model_dump(mode="python")
         result["server"] = self.server.model_dump(mode="python")
         result["storage"] = self.storage.model_dump(mode="python")
@@ -803,6 +1110,17 @@ def _normalize_paths_in_data(data: dict[str, Any], *, base_dir: Path) -> dict[st
                 if section_name == "analysis":
                     section[key] = str(section[key])
 
+    pronunciation = result.get("pronunciation")
+    dictionaries = pronunciation.get("dictionaries") if isinstance(pronunciation, dict) else None
+    if isinstance(dictionaries, dict):
+        for key in ("common", "work"):
+            if isinstance(dictionaries.get(key), (str, Path)):
+                dictionaries[key] = str(_absolute_path(dictionaries[key], base_dir=base_dir))
+    if isinstance(pronunciation, dict) and isinstance(pronunciation.get("store_dir"), (str, Path)):
+        pronunciation["store_dir"] = str(
+            _absolute_path(pronunciation["store_dir"], base_dir=base_dir)
+        )
+
     for provider_name in _PROVIDER_NAMES:
         section = result.get(provider_name)
         if isinstance(section, dict):
@@ -822,7 +1140,7 @@ def _normalize_paths_in_data(data: dict[str, Any], *, base_dir: Path) -> dict[st
 def _normalize_raw(data: dict[str, Any], *, base_dir: Path) -> dict[str, Any]:
     """Convert legacy top-level provider/ollama sections to canonical fields."""
 
-    source = _normalize_paths_in_data(data, base_dir=base_dir)
+    source = _normalize_paths_in_data(migrate_analysis_layer(data), base_dir=base_dir)
     result = deepcopy(source)
 
     # Reject unknown names in an explicit providers mapping. The TTS literal then
@@ -906,9 +1224,8 @@ def _normalize_raw(data: dict[str, Any], *, base_dir: Path) -> dict[str, Any]:
     if isinstance(ex_voice, dict) and "wav_dir" in ex_voice and "exvoice_wav_dir" not in storage:
         storage["exvoice_wav_dir"] = ex_voice["wav_dir"]
 
-    analysis = result.get("analysis", {})
-    if isinstance(analysis, dict) and analysis.get("llm_policy") in ("off", False):
-        # 読み上げoffで旧backendの資格情報検証を起動条件にしない。
+    if not SpeechSettings.from_config(result).needs_llm:
+        # 読み補正・演出のどちらも LLM を要求しないなら、資格情報検証を起動条件にしない。
         # news等の明示機能は自身のfactoryで必要なprovider設定を検証する。
         llm = result.get("llm")
         if isinstance(llm, dict):
@@ -918,6 +1235,12 @@ def _normalize_raw(data: dict[str, Any], *, base_dir: Path) -> dict[str, Any]:
 
 __all__ = [
     "AnalysisSettings",
+    "DictionaryPaths",
+    "ExpressionSettings",
+    "PronunciationSettings",
+    "SpeechSettings",
+    "LLM_TASK_ALIASES",
+    "migrate_analysis_layer",
     "AppSettings",
     "ApplicationSettings",
     "BatchSettings",

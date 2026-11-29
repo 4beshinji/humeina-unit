@@ -16,6 +16,7 @@ from ..core.models import VoiceIntent
 from ..core.text import TextDocument
 from ..nlp.llm_backend import create_llm_backend
 from ..nlp.pipeline import NLPAnalyzer
+from ..ports.llm import unwrap_llm
 from ..reader.character_db import CharacterDB
 from ..reader.param_mapper import ParamMapper
 from ..tts.base import TTSParams
@@ -67,10 +68,11 @@ class Pipeline:
 
         # LLM-based scene analyzer (optional)
         llm_cfg = config.analyzer.llm
+        speech = config.analyzer.speech_settings()
         try:
             llm = (
                 None
-                if config.analyzer.analysis.llm_policy == "off"
+                if not speech.needs_llm
                 else create_llm_backend(
                     llm_cfg.backend,
                     url=llm_cfg.url,
@@ -86,7 +88,7 @@ class Pipeline:
         self._analyzer = NLPAnalyzer(
             llm=llm,
             max_chunk_chars=config.analyzer.max_chunk_chars,
-            analysis_settings=config.analyzer.analysis,
+            speech_settings=speech,
         )
 
         # Parameter mapper
@@ -182,6 +184,7 @@ class Pipeline:
             result = await self._bridge.service.synthesize(
                 SynthesisRequest(
                     text=render_speech_text(utterance),
+                    speech=utterance.text_content,
                     voice_intent=intent,
                     utterance_id=utterance.id,
                     scene=utterance.scene,
@@ -217,8 +220,7 @@ class Pipeline:
         """内部で生成したSDK service/providerを解放する。"""
 
         await self._bridge.close()
-        scene = self._analyzer.scene_analyzer
-        close = getattr(scene._backend, "close", None) if scene else None
+        close = getattr(unwrap_llm(self._analyzer.llm), "close", None)
         if callable(close):
             await close()
 

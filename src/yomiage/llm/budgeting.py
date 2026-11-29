@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from ..ports.llm import TokenBudget  # 正本は port。旧 import 経路を保つ
 
 
 def estimate_tokens(text: str) -> int:
@@ -15,17 +15,6 @@ def estimate_tokens(text: str) -> int:
     japanese = sum(1 for char in text if ord(char) > 0x7F)
     ascii_chars = len(text) - japanese
     return max(1, int((japanese + (ascii_chars + 3) // 4) * 1.15) + 1)
-
-
-@dataclass(frozen=True)
-class TokenBudget:
-    context_tokens: int = 32_768
-    safety_ratio: float = 0.8
-    max_items: int = 100
-
-    def input_limit(self, *, output_tokens: int, overhead_tokens: int = 512) -> int:
-        safe_context = int(self.context_tokens * self.safety_ratio)
-        return max(1, safe_context - output_tokens - overhead_tokens)
 
 
 def split_by_token_budget(
@@ -61,3 +50,6 @@ def split_by_token_budget(
     if current:
         batches.append(current)
     return batches
+
+
+__all__ = ["TokenBudget", "estimate_tokens", "split_by_token_budget"]

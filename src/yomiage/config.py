@@ -171,19 +171,20 @@ def load_config(
         "YOMIAGE_CONFIG_DIR"
     )
     config_source = config_dir or (Path(configured) if configured else None)
-    config = (
+    # 旧 ``analysis`` 節は層ごとに merge 前に変換する（利用者の旧キーが既定値の新キーに負けない）。
+    config = migrate_analysis_layer(
         _load_config_source(config_source, interpolation_env, base_dir=base_dir)
         if config_source is not None else _load_packaged_config_bundle()
     )
-    config = _deep_merge(config, _load_config_source(
+    config = _deep_merge(config, migrate_analysis_layer(_load_config_source(
         user_root, interpolation_env, base_dir=base_dir
-    ))
+    )))
     config = _walk_resolve(config, interpolation_env)
     environment_layer = _resolve_paths(_environment_overrides(env_values), path_base)
     config = _deep_merge(config, environment_layer)
     if overrides:
         config = _apply_canonical_overrides(config, _resolve_paths(
-            _walk_resolve(overrides, interpolation_env), path_base
+            migrate_analysis_layer(_walk_resolve(overrides, interpolation_env)), path_base
         ))
     storage = _deep_merge(config.pop("paths", {}), config.get("storage", {}))
     config["storage"] = storage
@@ -491,6 +492,7 @@ from .settings import (  # noqa: E402  (import after legacy helpers)
     SettingsPaths,
     StorageSettings,
     TTSSettings,
+    migrate_analysis_layer,
 )
 
 __all__ = [

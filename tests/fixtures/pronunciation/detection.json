@@ -1,0 +1,32 @@
+[
+  {
+    "id": "homograph-boundaries-and-rule",
+    "text": "今日は博士の家で、一日中、仮名を書いた。平仮名も書いた。四月一日の話だ。",
+    "targets": [["今日", ["homograph"]], ["博士", ["homograph"]], ["仮名", ["homograph"]]],
+    "readings": [["一日", "ついたち"]]
+  },
+  {
+    "id": "numeric-and-rare-kanji",
+    "text": "彼は呟き、頷いた。十分に待った。一月の間、何分か眠った。",
+    "targets": [
+      ["呟", ["rare_kanji"]],
+      ["頷", ["rare_kanji"]],
+      ["十分", ["numeric_unit"]],
+      ["一月", ["numeric_unit"]],
+      ["何分", ["numeric_unit"]]
+    ],
+    "readings": []
+  },
+  {
+    "id": "ruby-propagation",
+    "html": "<ruby>小鳥遊<rt>たかなし</rt></ruby>さんと小鳥遊くん。OpenAIの話。",
+    "targets": [["小鳥遊", ["ruby"]], ["OpenAI", ["latin"]]],
+    "readings": [["小鳥遊", "たかなし"]]
+  },
+  {
+    "id": "joyo-alternate-forms",
+    "text": "叱られて頬が赤い。",
+    "targets": [],
+    "readings": []
+  }
+]

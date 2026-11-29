@@ -88,12 +88,12 @@ llm:
       enabled: false
     opencode_go:
       type: opencode_go
-      base_url: https://opencode.ai/zen/go/v1
+      base_url: https://opencode.ai/inference/go
       api_key: ${OPENCODE_GO_API_KEY:-}
-      model: ${OPENCODE_GO_MODEL:-qwen3.8-flash}
+      model: ${OPENCODE_GO_MODEL:-deepseek-v4.1-flash}
       protocol: auto
       context_tokens: 131072
-      min_output_tokens: 2048
+      min_output_tokens: 8192   # 推論が出力上限を使い切って本文が空にならないよう広げる
       enabled: true
   routes:
     scene_analysis: {provider: opencode_go, max_output_tokens: 16384}
@@ -108,6 +108,42 @@ news:
   sources: [nhk_main, bbc_world, guardian_world]
   tts: {speed: 1.1}
 ```
+
+### 定額契約の CLI を使う provider（Claude / Codex）
+
+Claude と Codex の定額契約は、端末に入っている公式 CLI を非対話で起動して使います。
+ログインは各 CLI（`claude auth login` / `codex login`）で済ませてください。本ツールは資格情報を
+読みません。既定では無効です。
+
+```yaml
+llm:
+  providers:
+    claude_cli:
+      type: claude_cli
+      command: claude
+      model: ${YOMIAGE_CLAUDE_MODEL:-haiku}
+      enabled: true
+    codex_cli:
+      type: codex_cli
+      command: codex
+      model: ${YOMIAGE_CODEX_MODEL:-}          # 空なら Codex CLI 側の既定モデル
+      extra_args: ["-c", 'model_reasoning_effort="low"']
+      enabled: true
+  routes:
+    reading_proposal: {provider: claude_cli, max_output_tokens: 8192}
+  fallback:
+    order: [opencode_go]
+```
+
+- 読み提案の task 名は `reading_proposal` です。旧名 `llm.routes.romanization` は読み込み時に
+  `reading_proposal` へ変換し、warning を出します（次のリリースで削除予定）。
+- 1 要求ごとにプロセスを起動するので、1 要求に数秒かかります。事前スキャンや batch 向けです。
+- ツールを無効化し、空の一時ディレクトリと最小限の環境変数で起動します。API key や `YOMIAGE_*` は
+  CLI へ渡しません。Codex は Web 取得などのツールが残るため、完全な無効化ではありません。
+- `temperature` と出力 token 上限は指定できません。`timeout_seconds`（既定 180）と
+  `max_concurrency`（既定 1）は指定できます。
+- API を非 loopback で bind している場合、CLI provider が有効だと起動時にエラーになります。
+- 定額契約を自動実行に使ってよいかは、各契約の利用条件を確認してください。
 
 Provider（接続先）とProtocol（`chat_completions` / `responses` / `messages`）は独立しています。
 OpenCode Go が既定で、API keyは環境変数・KWallet・所有者専用のOpenCode認証ファイルの
@@ -232,39 +268,65 @@ legacy = settings.to_legacy_dict()  # 旧 Provider/CLI adapter 用
 公開 SDK の `PipelineConfig.from_yaml()` は互換用の軽量 DTO です。新規 application 境界では
 型付き `Settings` を渡してください。Provider secret を `print(settings)` やログに出さないでください。
 
-### `analysis`
+### `pronunciation` と `expression`
 
-CLI・RESTのReader/Batchと、`PipelineConfig.from_dict()`は同じ分析設定を読む。
+読み補正（主）と演出（従）は別々の節で設定する（[ADR-0004](adr/ADR-0004-pronunciation-expression-llm-boundaries.md)）。
+CLI・RESTのReader/Batch・Studioと、`PipelineConfig.from_dict()`は同じ設定を読む。
 一般文章を外部LLMなしで読む例:
 
 ```yaml
-analysis:
+pronunciation:
+  dictionaries:
+    common: dictionaries/common.yaml
+    work: dictionaries/my-novel.yaml
+  detect: [explicit, latin]
+  llm: "off"
+expression:
   content_kind: plain
-  llm_policy: "off"
-  common_dictionary: dictionaries/common.yaml
-  work_dictionary: dictionaries/my-novel.yaml
-  suggest_readings: false
-  reading_proposals: dictionaries/proposed.yaml
+  policy: "off"
 ```
 
 相対パスはその設定ファイルの基準ディレクトリで解決する。辞書がない場合は空辞書として扱う。
-設定を省略した旧構成・配布設定は`novel/full`。小説で未解決の話者だけ分析するなら
-`novel/selective`、全対象に演出を付けるなら`novel/full`を明示する。
-`batch.analysis_strategy: single_pass/exhaustive`は人物発見のパス数で、`llm_policy`とは別。
+LLM は `pronunciation.llm: propose` または `expression.policy` が `off` 以外のときだけ構築する。
+どちらも不要なら `llm.enabled` は自動で無効になり、資格情報の検証を起動条件にしない。
+`batch.analysis_strategy: single_pass/exhaustive`は人物発見のパス数で、`expression.policy`とは別。
 `exhaustive`の追加人物発見は`full`の場合だけ有効になる。
 
 | フィールド | 既定値 | 意味 |
 |---|---|---|
-| `content_kind` | `novel` | `plain` / `novel` / `script` |
-| `llm_policy` | `full` | `off` / `selective` / `full` |
-| `common_dictionary`, `work_dictionary` | null | 確認済みYAML辞書 |
-| `suggest_readings` | false | 未指定英字語句をLLM提案の対象にする |
-| `reading_proposals` | null | 未確認提案のYAML保存先 |
-| `context_tokens` | 32768 | モデルの文脈上限に合わせる |
-| `context_safety_ratio` | 0.8 | 入力・出力合計の安全余裕 |
-| `max_output_tokens` | 4096 | route上限と比較して小さい方を採用 |
-| `max_items` | 25 | 一窓の対象数上限 |
-| `max_requests` | 100 | 一回の窓分析での論理要求上限。物理要求予算は`llm.limits` |
+| `pronunciation.dictionaries.common` / `.work` | null | 確認済みYAML辞書。作品が共通より優先 |
+| `pronunciation.detect` | `[explicit, latin, homograph, numeric_unit, rare_kanji, ruby]` | 問い合わせ候補の検出器（[NLPパイプライン](nlp-pipeline.md#読み補正の検出器と同梱資源)） |
+| `pronunciation.max_targets` | 200 | 一文書の問い合わせ候補の上限。超過分は理由の優先順で切り、件数を plan warning に出す |
+| `pronunciation.llm` | `propose` | `off` / `propose`。`propose` で LLM が無ければ規則だけで読み、plan warning を残す |
+| `pronunciation.max_items` | 25 | 一要求の target 数上限 |
+| `pronunciation.max_requests` | 20 | 一文書の要求数上限。超過分は未解決として plan warning |
+| `pronunciation.apply_unconfirmed` | true | 回答ストアの未確認（pending）の読みを当該 run に適用する |
+| `pronunciation.probe` | `batch` | エンジンの読みの取得（VOICEVOX）。`off` / `batch`（`dict scan --provider` と batch の分析）/ `always`（Reader でも） |
+| `pronunciation.store_dir` | null | 回答ストア・既定辞書の置き場所。未指定時 `storage.data_dir/pronunciation` |
+| `expression.content_kind` | `novel` | `plain` / `novel` / `script` |
+| `expression.policy` | `off` | `off` / `selective` / `full`（旧 `llm_policy` と同じ意味）。話者・感情の LLM 分析は明示で有効にする |
+| `expression.max_items` | 25 | 一窓の対象数上限 |
+| `expression.max_requests` | 100 | 一回の窓分析での論理要求上限。物理要求予算は`llm.limits` |
+
+`dictionaries.common` を省略すると `store_dir/common.yaml`、`dictionaries.work` を省略すると作品ごとの
+`store_dir/works/{work_key}.yaml` を読む（`yomiage dict promote` の書き込み先と同じ）。LLM の回答は
+`store_dir/answers.sqlite3` に作品ごとに残り、同じ作品では再問い合わせしない。
+
+`probe` が有効な batch の分析では、VOICEVOX が各箇所をどう読むかを `/accent_phrases` で調べ、
+`store_dir/engine_readings.sqlite3` に engine の版ごとに記録する（前後の文字列は fingerprint だけ）。
+probe がある実行では難読漢字も問い合わせ、ルビの再出現はエンジンがルビどおりに読むなら確認対象から外す。
+合成時は、辞書・LLM 由来の読みのうちエンジン自身の読みと一致するものを置換せずエンジンのアクセントを残す
+（明示・ルビ由来の読みは常に置換する）。記録が無い・エンジンに繋がらない場合は従来どおり置換する。
+
+窓の文脈長は `llm.providers.*.context_tokens`（route 上の候補 provider の最小値）と
+`llm.limits.context_safety_ratio`、出力上限は `llm.routes.*.max_output_tokens` が正になる。
+
+#### 旧 `analysis.*`
+
+旧 `analysis` 節は読み込み時に設定層ごと（配布設定・利用者設定・overrides）に変換し、変換したことを
+一度だけ warning に出す。書かれていない旧キーは旧既定値（`llm_policy: full`, `suggest_readings: false`）
+で補うので、旧設定の利用者の挙動は変わらない。同じ層に新キーもあれば新キーを優先し、無視した旧キーを
+warning に出す。変換表は[移行手順](migration.md#旧-analysis-設定の移行)を参照。
 
 辞書は大小文字を区別し、`before`・`after`を指定すると直前・直後の文字列が一致する箇所だけ適用する。
 正規表現ではなく文字列の条件である。

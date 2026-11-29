@@ -7,8 +7,10 @@ from pathlib import Path
 
 from loguru import logger
 
+from ..application.pronunciation import romanize_texts
 from ..llm import LLMBackend
 from ..nlp.text_processor import TextProcessor
+from ..ports.llm import as_structured_llm
 from ..tts.base import TTSParams
 from ..tts.manager import TTSManager
 from .fetcher import NewsFetcher
@@ -36,6 +38,8 @@ class NewsScheduler:
     ):
         self.tts = tts_manager
         self.llm = llm
+        self._llm_mount = as_structured_llm(llm, consumer="NewsScheduler")
+        self._romanize_memo: dict[str, str] = {}
         self._owns_llm = owns_llm
         self.processor = TextProcessor()
         self.tts_speed = tts_speed
@@ -105,7 +109,9 @@ class NewsScheduler:
                 text = await self.summarizer.translate_if_needed(article)
                 text = self.processor.process(f"速報です。{text}")
                 if TextProcessor.has_alphabet(text):
-                    text = await self.llm.romanize(text)
+                    text = (
+                        await romanize_texts(self._llm_mount, [text], memo=self._romanize_memo)
+                    )[0]
                 await self.tts.start()
                 await self.tts.enqueue(text, TTSParams(speed=self.tts_speed))
                 await self.tts.drain()

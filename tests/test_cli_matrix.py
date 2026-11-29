@@ -20,6 +20,13 @@ COMMAND_HELP_CASES = (
     ("characters",),
     ("characters", "list"),
     ("characters", "assign"),
+    ("dict",),
+    ("dict", "scan"),
+    ("dict", "review"),
+    ("dict", "promote"),
+    ("dict", "show"),
+    ("dict", "diff"),
+    ("dict", "eval"),
     ("news",),
     ("slack",),
     ("batch",),
@@ -104,3 +111,75 @@ def test_nested_tuner_composition_keeps_legacy_profile_patch_points(
     monkeypatch.setattr(cli, "_load_voicepeak_profile", patched_profile)
     with pytest.raises(PatchedProfile):
         composition.create_voicepeak_tuner({}, "narrator")
+
+
+def _help_text(*command: str) -> str:
+    """罫線と折り返しを除いた help 本文を返す。"""
+
+    result = CliRunner().invoke(app, [*command, "--help"], env={"COLUMNS": "200"})
+    assert result.exit_code == 0, result.stdout
+    return "".join(ch for ch in result.stdout if not ch.isspace() and ch not in "│╭╮╰╯─")
+
+
+@pytest.mark.parametrize(
+    "command",
+    [("read",), ("resume",), ("voices", "list"), ("news",), ("studio", "synth")],
+)
+def test_provider_option_help_lists_supported_engines(command: tuple[str, ...]) -> None:
+    text = _help_text(*command)
+
+    for engine in ("voisona", "voicevox", "voicepeak"):
+        assert engine in text
+
+
+def test_help_does_not_advertise_removed_or_unimplemented_behavior() -> None:
+    assert "Ollama" not in _help_text("news")
+    assert "start/stop" not in _help_text("slack")
+    assert "VoiSona" in _help_text("tune")
+
+
+@pytest.mark.parametrize(
+    ("command", "action"),
+    [("slack", "stop"), ("news", "weekly")],
+)
+def test_unknown_action_exits_with_error(command: str, action: str) -> None:
+    result = CliRunner().invoke(app, [command, action])
+
+    assert result.exit_code == 1
+    assert f"Unknown action: {action}" in result.output
+
+
+def test_batch_output_defaults_to_configured_output_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from yomiage.interfaces.cli import common
+
+    captured: dict[str, object] = {}
+
+    class StubEngine:
+        def status(self, work_id: str) -> dict:
+            raise FileNotFoundError(work_id)
+
+    def fake_create_batch_engine(config, mode=None, output=None, *_args, **_kwargs):
+        captured["output"] = output
+        return StubEngine()
+
+    monkeypatch.setattr(common, "create_batch_engine", fake_create_batch_engine)
+    result = CliRunner().invoke(app, ["batch", "status", "missing-work"])
+
+    assert result.exit_code == 0, result.output
+    assert captured["output"] is None
+    assert "Manifest not found" in result.output
+
+
+def test_batch_engine_without_output_uses_env_output_dir(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    from yomiage.interfaces.cli import composition
+
+    target = tmp_path / "custom-output"
+    monkeypatch.setenv("YOMIAGE_OUTPUT_DIR", str(target))
+
+    engine = composition.create_batch_engine({"batch": {"default_mode": "voicevox"}})
+
+    assert engine.output_dir == target.resolve()

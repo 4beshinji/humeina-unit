@@ -132,17 +132,9 @@ def test_haskell_data_decl(mp):
     assert "または" in result
 
 
-# ──────────────────────────────────────────
-# 複雑かどうかの判定
-# ──────────────────────────────────────────
+def test_math_processor_no_longer_accepts_an_llm():
+    """失敗系（BND-008）: 旧 LLM フォールバックの引数は受け付けない。"""
 
-def test_simple_not_complex(mp):
-    assert not mp._is_complex(r"f \circ g")
+    with pytest.raises(TypeError):
+        MathProcessor(llm=object())
 
-
-def test_frac_is_complex(mp):
-    assert mp._is_complex(r"\frac{a}{b}")
-
-
-def test_sum_with_subscript_is_complex(mp):
-    assert mp._is_complex(r"\sum_{i=0}^{n} x_i")

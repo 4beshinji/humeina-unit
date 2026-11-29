@@ -147,3 +147,85 @@ rollback は旧データを復元するだけで、新 plan/run を削除しま�
 - legacy manifest に欠損/破損 WAV がある場合、import はできても completion は partial/failed になります。
 - backup の取得時点と SQLite の transaction 時点がずれる可能性があります。停止時間を確保し、
   checksum と job 状態を同時に記録してください。
+
+## 旧 analysis 設定の移行
+
+ADR-0004（BND-002）で、旧 `analysis` 節を読み補正 `pronunciation` と演出 `expression` に分けた。
+旧 `analysis` は読み込み時に自動変換されるので、設定ファイルを書き換えなくても挙動は変わらない。
+書き換える場合は次の表に従う。
+
+| 旧設定 | 新設定 |
+|---|---|
+| `analysis.llm_policy: off` | `expression.policy: off`, `pronunciation.llm: off` |
+| `analysis.llm_policy: selective` | `expression.policy: selective`, `pronunciation.llm: propose` |
+| `analysis.llm_policy: full` | `expression.policy: full`, `pronunciation.llm: propose` |
+| `analysis.suggest_readings: false` | `pronunciation.detect: [explicit]` |
+| `analysis.suggest_readings: true` | `pronunciation.detect: [explicit, latin]` |
+| `analysis.common_dictionary` / `work_dictionary` | `pronunciation.dictionaries.common` / `work` |
+| `analysis.reading_proposals` | 削除（warning）。回答は回答ストア（BND-005）へ保存する |
+| `analysis.content_kind` | `expression.content_kind` |
+| `analysis.max_items` / `max_requests` | `expression.max_items` / `max_requests`（旧設定では読み提案も同じ値を使う） |
+| `analysis.context_tokens` / `context_safety_ratio` / `max_output_tokens` | 削除。`llm.providers.*.context_tokens` / `llm.limits.context_safety_ratio` / `llm.routes.*.max_output_tokens` が正 |
+
+公開契約の変更:
+
+- `load_config()` の戻り値は `analysis` を含まず、`pronunciation` / `expression` を含む。
+  `AnalysisSettings.from_config()` と `Settings.analysis` は読み取り専用の互換 view として残る（BND-008 で削除）。
+- 配布設定は `analysis` ではなく `pronunciation.llm: "off"` / `expression.policy: full` を持つ。
+  旧既定（`llm_policy: full`）との違いは、`TextDocument.reading_targets` で明示した範囲を LLM に
+  問い合わせないことだけで、配布物の入口は明示範囲を作らないため本番の要求は変わらない。
+- `analysis.reading_proposals` の YAML は書き出さない（前後 32 文字の本文を保存していたため）。
+- 解析設定は plan identity に入るので、既存の plan は再解析時に新しい `plan_id` になる。
+- readiness の LLM 項目は、要求する消費者が無いと `status: disabled` を返す（従来は `unknown`）。
+
+## エンジンの読みの照合（BND-006）
+
+`pronunciation.probe`（既定 `batch`）を追加した。挙動の変化:
+
+- VOICEVOX の batch 分析と `dict scan --provider voicevox` は、検出した箇所を `/accent_phrases` で
+  probe する（ローカルのエンジンへの要求が増える。エンジンに繋がらなければ plan warning
+  `READING_PROBE_FAILED` を残して従来どおり続行する）。probe がある実行では難読漢字も問い合わせる。
+- VOICEVOX での合成は、辞書・LLM 由来の読みのうちエンジン自身の読みと一致するものを置換しない。
+  音声（アクセント）が変わり得るため synthesis cache は新しい本文で作り直される。明示・ルビ由来の読みは
+  従来どおり常に置換する。従来の挙動に戻すには `pronunciation.probe: "off"` にする。
+- `probe` は plan identity に入るので、既存の plan は再解析時に新しい `plan_id` になる。
+- `yomiage dict sync --provider voicevox` を追加した（明示実行のみ）。
+
+## 既定値の変更（BND-011）
+
+配布設定の既定を次のように変えた（計画 §11.2 の実測による）。
+
+| 設定 | 旧既定 | 新既定 |
+|---|---|---|
+| `pronunciation.llm` | `off` | `propose`（辞書・規則で決まらない箇所だけを LLM に問い合わせ、作品ごとに記録して再問い合わせしない） |
+| `expression.policy` | `full` | `off`（話者・場面・感情の LLM 分析をしない。必要なら `selective` / `full` を明示する） |
+| `llm.providers.opencode_go.model` | `qwen3.8-flash` | `deepseek-v4.1-flash` |
+| `llm.providers.opencode_go.min_output_tokens` | 2048 | 8192 |
+
+- 旧挙動に戻すには `pronunciation.llm: "off"` と `expression.policy: full` を利用者設定に書く。
+  旧 `analysis.*` を書いた設定は従来どおり変換され、この変更の影響を受けない。
+- `deepseek-v4.1-flash` は OpenCode Go の Privacy 設定で Regions に Global を選ぶ必要がある。
+  `OPENCODE_GO_MODEL` で別のモデルを指定できる。
+- 2048 では推論（reasoning）が出力上限を使い切って本文が空になり、窓が失敗していた。
+- 既定の解析設定が変わるので、既存の plan は再解析時に新しい `plan_id` になる。LLM の資格情報が
+  無くても読み上げは規則だけで続く（plan warning `READING_PROPOSAL_INCOMPLETE`）。
+
+## 旧経路の整理（BND-008）
+
+- 読み提案の LLM task 名を `romanization` から `reading_proposal` に変えた。`llm.routes.romanization`
+  は設定の層ごとに `reading_proposal` へ変換して warning を出し、同じ層に両方あれば新名を使う。
+  `task="romanization"` で直接呼ぶ要求も `reading_proposal` の route で解決する。
+- `MathProcessor(llm=...)` と LaTeX の LLM 変換（`process_text_async`、`math_dict.yaml` の
+  `llm_trigger_patterns`）を削除した。本番で LLM を渡す経路は無かった。数式は辞書と規則だけで読む。
+  `TextProcessor.process_async` は `process` と同じ結果を返す互換 API として残る。
+- 猶予期間として残すもの（次のリリース後に削除）: `AnalysisSettings` の読み取り専用互換 view と
+  `Settings.analysis`、旧 `analysis.*` の変換、`LLMBackend.romanize` / `romanize_many` の
+  deprecated shim、`romanization` の task alias。
+
+## OpenCode Go の接続先
+
+`llm.providers.opencode_go.base_url` の既定を `https://opencode.ai/zen/go/v1` から
+`https://opencode.ai/inference/go` に変えた。API 形式ごとの path（Chat Completions / Responses は
+`/openai/v1`、Messages は `/anthropic/v1`）は自動で付く。`/v1` で終わる URL（旧 URL や proxy）は
+そのまま使うので、旧 URL を書いた設定も動く。新しい接続先は `x-opencode-session` ヘッダーを必須とし、
+yomiage は従来から送っている。

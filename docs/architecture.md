@@ -1,6 +1,8 @@
 # システムアーキテクチャ
 
-`humeina-unit` は、CLI・FastAPI・Python SDK が同じ application service と成果物境界を使う
+`humeina-unit` の中心は、合成前のテキストから読み・話者・場面・感情を決める分析と、その結果を
+保持する発話計画（`UtterancePlan`）です。CLI・FastAPI・Python SDK・合成エンジンとの接続は、
+同じ application service と成果物境界を使ってこの結果を届ける外側の層です。全体は
 モジュラーモノリスです。Provider ごとの常駐サービスをこのリポジトリ内で分割運用する構成では
 ありません。
 
@@ -49,10 +51,13 @@ src/yomiage/
 │   ├── exceptions.py, hooks.py, metrics.py, profile_resolver.py
 ├── application/             # use cases
 │   ├── health.py, jobs.py, planning.py, synthesis.py
+│   ├── pronunciation.py, expression.py   # 読み補正（主）と演出（従）、ADR-0004
 ├── core/                     # domain models and migration serializers
-│   ├── identity.py, jobs.py, migration.py, models.py, plan.py
-├── ports/                    # provider/source/repository/artifact contracts
-│   ├── artifacts.py, repositories.py, sources.py, tts.py
+│   ├── identity.py, jobs.py, migration.py, models.py, plan.py, pronunciation.py
+├── ports/                    # provider/source/repository/artifact/LLM contracts
+│   ├── artifacts.py, expression.py, llm.py, pronunciation.py, repositories.py
+│   ├── sources.py, tts.py
+├── adapters/pronunciation/   # 検出器・同梱資源・LLM 読み提案・回答ストア・VOICEVOX probe
 ├── interfaces/cli/            # command modules
 │   ├── batch.py, common.py, composition.py, news.py, reader.py
 │   ├── server.py, slack.py, studio.py, tuning.py
@@ -64,8 +69,8 @@ src/yomiage/
 │   ├── classifier.py, gemini_client.py, legacy.py, llm_backend.py, llm_utils.py
 │   ├── math_processor.py, ollama_client.py, pipeline.py, scene_analyzer.py
 │   ├── speaker.py, splitter.py, text_processor.py
-├── llm/                      # provider非依存LLM service / token budget / cache
-│   ├── models.py, protocols.py, service.py, budgeting.py, cache.py, catalog.py
+├── llm/                      # LLM Mount: ports.llm.StructuredLLM の実装（task 非依存）
+│   ├── models.py, protocols.py, service.py, budgeting.py, cache.py, catalog.py, json.py
 │   └── transports/           # Chat Completions / Responses / Messages / legacy adapters
 ├── reader/                   # realtime engine and local persistence
 │   ├── engine.py, bookmark.py, character_db.py, param_mapper.py, playback.py

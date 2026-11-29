@@ -276,7 +276,10 @@ async def test_service_applies_provider_floor_then_route_runaway_cap() -> None:
     assert [request.max_output_tokens for request in transport.requests] == [2048, 4096]
 
 
-async def test_romanization_deduplicates_terms_into_one_request() -> None:
+async def test_romanize_shim_delegates_to_pronunciation_and_warns() -> None:
+    """旧 LLMBackend.romanize_many は読み補正側へ委譲する deprecated shim（本体は
+    tests/test_pronunciation_service.py）。"""
+
     transport = _FakeTransport(
         "local", text='[{"id": 0, "reading": "オープンエーアイ"}]'
     )
@@ -284,13 +287,17 @@ async def test_romanization_deduplicates_terms_into_one_request() -> None:
         {"local": transport}, routes={"default": {"provider": "local"}}
     )
     try:
-        converted = await service.romanize_many(
-            ["OpenAIを使う。", "OpenAIと連携する。"]
-        )
+        with pytest.warns(DeprecationWarning, match="romanize_texts"):
+            converted = await service.romanize_many(
+                ["OpenAIを使う。", "OpenAIと連携する。"]
+            )
+        with pytest.warns(DeprecationWarning):
+            again = await service.romanize("OpenAIの話。")
     finally:
         await service.close()
 
     assert converted == ["オープンエーアイを使う。", "オープンエーアイと連携する。"]
+    assert again == "オープンエーアイの話。"
     assert transport.calls == 1
 
 
@@ -335,3 +342,66 @@ async def test_slack_rule_certain_case_uses_no_llm_request() -> None:
 
     assert score == 0.6
     assert transport.calls == 0
+
+
+async def test_legacy_romanization_route_serves_reading_proposals() -> None:
+    """BND-008: 旧 task 名 ``romanization`` の route を ``reading_proposal`` に使う（猶予期間）。"""
+
+    default = _FakeTransport("default")
+    legacy = _FakeTransport("legacy")
+    service = LLMService(
+        {"default": default, "legacy": legacy},
+        routes={"default": {"provider": "default"}, "romanization": {"provider": "legacy"}},
+        fallback_order=("default", "legacy"),
+    )
+    try:
+        await service.complete(LLMRequest(task="reading_proposal", prompt="x"))
+        await service.complete(LLMRequest(task="romanization", prompt="y"))
+    finally:
+        await service.close()
+    assert (legacy.calls, default.calls) == (2, 0)
+
+
+def test_user_layer_romanization_route_is_renamed_with_a_warning(monkeypatch) -> None:
+    from yomiage import settings as settings_module
+    from yomiage.settings import migrate_analysis_layer
+
+    monkeypatch.setattr(settings_module, "_emitted_migration_warnings", set())
+    layer = {"llm": {"routes": {"romanization": {"provider": "claude_cli"}}}}
+    with pytest.warns(DeprecationWarning, match="llm.routes.romanization is deprecated"):
+        migrated = migrate_analysis_layer(layer)
+    assert migrated["llm"]["routes"] == {"reading_proposal": {"provider": "claude_cli"}}
+    routes = {"romanization": {"provider": "a"}, "reading_proposal": {"provider": "b"}}
+    both = {"llm": {"routes": routes}}
+    with pytest.warns(DeprecationWarning, match="ignored llm.routes.romanization"):
+        migrated = migrate_analysis_layer(both)
+    assert migrated["llm"]["routes"] == {"reading_proposal": {"provider": "b"}}
+
+
+@pytest.mark.parametrize(
+    ("base_url", "protocol", "expected"),
+    [
+        ("https://opencode.ai/inference/go", "chat_completions",
+         "https://opencode.ai/inference/go/openai/v1"),
+        ("https://opencode.ai/inference/go/", "responses",
+         "https://opencode.ai/inference/go/openai/v1"),
+        ("https://opencode.ai/inference/go", "messages",
+         "https://opencode.ai/inference/go/anthropic/v1"),
+        # 旧 URL と proxy（/v1 で終わる）はそのまま使う。
+        ("https://opencode.ai/zen/go/v1", "messages", "https://opencode.ai/zen/go/v1"),
+    ],
+)
+def test_opencode_go_endpoint_per_protocol(base_url, protocol, expected) -> None:
+    from yomiage.llm.factory import opencode_go_endpoint
+    from yomiage.llm.protocols import LLMProtocol
+
+    assert opencode_go_endpoint(base_url, LLMProtocol(protocol)) == expected
+
+
+def test_packaged_opencode_go_transport_uses_the_inference_endpoint() -> None:
+    from yomiage.config import load_config
+    from yomiage.llm.factory import create_llm_service
+
+    service = create_llm_service(load_config())
+    transport = service.transports["opencode_go"]
+    assert transport.base_url == "https://opencode.ai/inference/go/openai/v1"

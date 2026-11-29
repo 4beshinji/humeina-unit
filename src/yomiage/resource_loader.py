@@ -27,6 +27,8 @@ _CONFIG_FILENAMES: Final[tuple[str, ...]] = (
     "voices.yaml",
     "scene_params.yaml",
     "math_dict.yaml",
+    "joyo_kanji.txt",
+    "homographs.yaml",
 )
 
 

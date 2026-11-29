@@ -22,6 +22,7 @@ from ..settings import (
     ServerSettings,
     Settings,
     SettingsPaths,
+    SpeechSettings,
     StorageSettings,
     TTSSettings,
 )
@@ -61,9 +62,9 @@ class LLMConfig(BaseModel):
     """LLMバックエンド設定."""
 
     backend: str = "opencode_go"
-    url: str | None = "https://opencode.ai/zen/go/v1"
+    url: str | None = "https://opencode.ai/inference/go"
     api_key: str | None = None
-    model: str | None = "qwen3.8-flash"
+    model: str | None = "deepseek-v4.1-flash"
     protocol: str | None = "auto"
 
 
@@ -72,7 +73,15 @@ class AnalyzerConfig(BaseModel):
 
     llm: LLMConfig = Field(default_factory=LLMConfig)
     max_chunk_chars: int = 200
+    #: 旧設定（非推奨・公開契約のため 1 リリース維持）。``speech`` が無いときだけ使う。
     analysis: AnalysisSettings = Field(default_factory=AnalysisSettings)
+    #: 読み補正・演出の設定。指定時は ``analysis`` より優先する。
+    speech: SpeechSettings | None = None
+
+    def speech_settings(self) -> SpeechSettings:
+        """実際に使う読み補正・演出の設定。"""
+
+        return self.speech or SpeechSettings.from_analysis(self.analysis)
 
 
 class PipelineConfig(BaseModel):
@@ -168,9 +177,11 @@ class PipelineConfig(BaseModel):
                 if provider_name
                 else LLMConfig()
             )
+        speech = SpeechSettings.from_config(data)
         analyzer = AnalyzerConfig(
             llm=llm,
-            analysis=AnalysisSettings.from_config(data),
+            analysis=AnalysisSettings.from_speech(speech),
+            speech=speech,
             max_chunk_chars=tts_cfg.get("max_chunk_chars", 200),
         )
 

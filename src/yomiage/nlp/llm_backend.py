@@ -116,13 +116,13 @@ def create_llm_backend(
             "type": backend,
             "base_url": url
             or (
-                "https://opencode.ai/zen/go/v1"
+                "https://opencode.ai/inference/go"
                 if backend == "opencode_go"
                 else "http://127.0.0.1:8080/v1"
             ),
             "api_key": api_key or "",
             "model": model
-            or ("qwen3.8-flash" if backend == "opencode_go" else "Qwen3.8-27B"),
+            or ("deepseek-v4.1-flash" if backend == "opencode_go" else "Qwen3.8-27B"),
             "protocol": protocol
             or ("auto" if backend == "opencode_go" else "chat_completions"),
         }

@@ -11,18 +11,18 @@ from . import common
 
 
 def slack_cmd(
-    action: str = typer.Argument("start", help="start / stop"),
+    action: str = typer.Argument("start", help="start（監視を開始。停止は Ctrl+C）"),
     verbose: bool = typer.Option(False, "--verbose", "-v"),
 ) -> None:
     """Slack監視（optional extra ``slack`` が必要）."""
 
+    if action != "start":
+        typer.echo(f"Unknown action: {action}（start のみ対応）", err=True)
+        raise typer.Exit(1)
+
     common.require_extra("slack", "slack_sdk")
     common.setup_logging(verbose)
     config = common.load_config()
-
-    if action != "start":
-        typer.echo(f"Unknown action: {action}")
-        return
 
     async def _run() -> None:
         components = common.create_slack_components(config)

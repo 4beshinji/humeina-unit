@@ -255,7 +255,7 @@ async def test_reading_proposals_are_positioned_validated_and_unconfirmed(tmp_pa
     class Backend(CountingBackend):
         async def generate_json(self, prompt, **kwargs):
             self.requests.append((prompt, kwargs))
-            if kwargs.get("task") == "romanization":
+            if kwargs.get("task") == "reading_proposal":
                 return [
                     {"id": 0, "start": 0, "end": 3, "status": "resolved", "reading": "たかなし"},
                     {"id": 1, "start": 4, "end": 7, "status": "resolved", "reading": "<bad>"},
@@ -263,10 +263,11 @@ async def test_reading_proposals_are_positioned_validated_and_unconfirmed(tmp_pa
             return []
 
     backend = Backend()
+    proposals = tmp_path / "proposals.yaml"
     settings = AnalysisSettings(
         llm_policy="selective",
         content_kind="plain",
-        reading_proposals=str(tmp_path / "proposals.yaml"),
+        reading_proposals=str(proposals),
     )
     document = replace(TextDocument.plain("小鳥遊と小鳥遊"), reading_targets=((0, 3), (4, 7)))
     plan = await UtterancePlanner(NLPAnalyzer(llm=backend, analysis_settings=settings)).from_text(
@@ -275,8 +276,8 @@ async def test_reading_proposals_are_positioned_validated_and_unconfirmed(tmp_pa
     assert plan.utterances[0].synthesis_text == "たかなしと小鳥遊"
     assert plan.utterances[0].text_content.readings[0].origin == "llm"
     assert len(backend.requests) == 1
-    with pytest.raises(ValueError, match="unconfirmed"):
-        PronunciationDictionary.load(tmp_path / "proposals.yaml")
+    # BND-002: 旧 reading_proposals は書き出さない（前後 32 文字の本文を保存しない）。
+    assert not proposals.exists()
 
 
 async def test_off_constructs_no_llm_at_bootstrap_cli_sdk_and_batch(monkeypatch, tmp_path):
@@ -514,7 +515,9 @@ def test_user_dictionary_overrides_builtin_and_paths_follow_yaml(tmp_path):
         'analysis:\n  llm_policy: "off"\n  common_dictionary: ../words.yaml\n'
     )
     config = load_config(config_dir)
-    assert config["analysis"]["common_dictionary"] == str(common)
+    # 旧 analysis 節は読み込み時に pronunciation.* へ変換される（BND-002）。
+    assert "analysis" not in config
+    assert config["pronunciation"]["dictionaries"]["common"] == str(common)
 
 
 def test_same_profile_uses_same_canonical_context_for_all_callers():

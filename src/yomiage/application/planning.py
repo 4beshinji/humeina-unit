@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import math
 from collections.abc import Iterable, Mapping
 from contextlib import nullcontext
@@ -32,6 +33,8 @@ from ..core.models import (
 )
 from ..core.plan import CURRENT_SCHEMA_VERSION, UtterancePlan
 from ..core.text import TextDocument
+from ..ports.llm import StructuredLLM
+from ..ports.pronunciation import PronunciationContext
 
 if TYPE_CHECKING:
     from ..batch.manifest import BatchManifest
@@ -66,6 +69,33 @@ _EMOTION_ALIASES = {
     "surprise": Emotion.SURPRISED.value,
     "tender": Emotion.GENTLE.value,
 }
+
+
+def _accepts(function: object, name: str) -> bool:
+    try:
+        return name in inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+
+
+def _analysis_llm(analyzer: object) -> StructuredLLM | None:
+    """analyzer が公開する LLM Mount を返す。``llm`` を持たない旧 analyzer は LLM 無し。"""
+
+    llm = getattr(analyzer, "llm", None)
+    return llm if isinstance(llm, StructuredLLM) else None
+
+
+def _analysis_identity(analyzer: object) -> dict:
+    """plan identity に入れる解析設定。新設定を持つ analyzer は読み補正・演出を別々に入れる。"""
+
+    speech = getattr(analyzer, "speech_settings", None)
+    if speech is not None and callable(getattr(speech, "model_dump", None)):
+        identity = {"speech": speech.identity()}
+        pronunciation = getattr(analyzer, "pronunciation", None)
+        if callable(getattr(pronunciation, "identity", None)):
+            identity["pronunciation"] = pronunciation.identity()
+        return identity
+    return analyzer.settings.model_dump(mode="json")
 
 
 def _value(item: object, name: str, *aliases: str, default: Any = None) -> Any:
@@ -530,13 +560,19 @@ class UtterancePlanner:
         analyze_for_plan = getattr(analyzer, "analyze_for_plan", None)
         analyze = analyze_for_plan if callable(analyze_for_plan) else analyzer.analyze_text
         fallback_used = self.analyzer is None
-        backend = getattr(getattr(analyzer, "scene_analyzer", None), "_backend", None)
-        scope = getattr(backend, "ensure_job_scope", None)
-        async with scope("utterance-plan") if callable(scope) else nullcontext():
+        llm = _analysis_llm(analyzer)
+        extra: dict[str, Any] = {}
+        if source and callable(analyze_for_plan) and _accepts(analyze, "pronunciation_context"):
+            # 同じ取得元の読み回答・作品辞書を再利用する（ADR-0004 §4.1）。
+            extra["pronunciation_context"] = PronunciationContext(
+                work_key=core_identity.pronunciation_work_key(source)
+            )
+        async with llm.ensure_job_scope("utterance-plan") if llm is not None else nullcontext():
             analyzed = await analyze(
                 text,
                 known_characters=known_characters,
                 character_db=character_db,
+                **extra,
             )
         plan = self.build(
             analyzed,
@@ -552,11 +588,9 @@ class UtterancePlanner:
                 "source": source,
                 "document": document.to_dict(),
                 "utterances": [u.to_dict() for u in plan.utterances],
-                "analysis": analyzer.settings.model_dump(mode="json"),
+                "analysis": _analysis_identity(analyzer),
                 "rules_version": "speech-quality-2",
-                "analysis_backend": backend.analysis_identity()
-                if callable(getattr(backend, "analysis_identity", None))
-                else {},
+                "analysis_backend": llm.analysis_identity() if llm is not None else {},
                 "config": core_identity.config_fingerprint(config or {}),
             }
             plan = replace(
@@ -566,6 +600,9 @@ class UtterancePlanner:
                 config_fingerprint=core_identity.fingerprint(semantic, length=None),
                 plan_id=kwargs.get("plan_id") or "plan_" + core_identity.fingerprint(semantic),
             )
+        for warning in getattr(analyzed, "warnings", ()):
+            if isinstance(warning, PlanWarning) and warning not in plan.warnings:
+                plan = plan.with_warning(warning)
         scene_analyzer = getattr(analyzer, "scene_analyzer", None)
         fallback_used = fallback_used or bool(getattr(scene_analyzer, "fallback_used", False))
         if fallback_used and not any(item.code == "NLP_FALLBACK" for item in plan.warnings):

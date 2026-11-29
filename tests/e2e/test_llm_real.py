@@ -33,10 +33,13 @@ async def test_opencode_go_protocol_smoke(transport_type, model: str) -> None:
     api_key = os.getenv("OPENCODE_GO_API_KEY")
     if not api_key:
         pytest.skip("OPENCODE_GO_API_KEY is not configured")
+    from yomiage.llm.factory import opencode_go_endpoint
+
+    protocol = transport_type(provider="opencode_go", model=model, base_url="x").protocol
     transport = transport_type(
         provider="opencode_go",
         model=model,
-        base_url="https://opencode.ai/zen/go/v1",
+        base_url=opencode_go_endpoint("https://opencode.ai/inference/go", protocol),
         api_key=api_key,
     )
     try:

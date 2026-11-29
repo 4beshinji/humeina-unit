@@ -158,7 +158,7 @@ class TestPipelineConfig:
                     },
                     "opencode_go": {
                         "type": "opencode_go",
-                        "base_url": "https://opencode.ai/zen/go/v1",
+                        "base_url": "https://opencode.ai/inference/go",
                         "api_key": "secret",
                         "model": "qwen3.8-flash",
                         "protocol": "auto",

@@ -32,16 +32,8 @@ class TextProcessor:
         return text
 
     async def process_async(self, text: str) -> str:
-        """テキストをTTS用にクリーニング（LLMフォールバックあり）."""
-        text = self._normalize(text)
-        text = await self._math.process_text_async(text)
-        text = self._clean_aozora_markers(text)
-        text = self._normalize_punctuation(text)
-        text = self._clean_urls(text)
-        text = self._clean_footnote_markers(text)
-        text = self._clean_list_markers(text)
-        text = self._clean_whitespace(text)
-        return text
+        """互換用。``process`` と同じ（旧 LLM フォールバックは BND-008 で削除した）。"""
+        return self.process(text)
 
     def process_html(self, html: str) -> str:
         """HTMLからテキストを抽出して前処理."""

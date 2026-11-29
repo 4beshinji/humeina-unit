@@ -23,10 +23,11 @@ from ..nlp.scene_analyzer import AnalyzedSegment, SceneAnalyzer
 from ..nlp.speaker import SpeakerExtractor
 from ..nlp.splitter import Chunk, TextSplitter
 from ..nlp.text_processor import TextProcessor
+from ..ports.llm import unwrap_llm
 from ..ports.sources import URLPolicy
 from ..runtime_paths import data_dir as default_data_dir
 from ..runtime_paths import output_dir as default_output_dir
-from ..settings import AnalysisSettings
+from ..settings import AnalysisSettings, SpeechSettings
 from ..sources import registry
 from ..sources.base import Chapter, ContentSource
 from ..tts.manager import TTSManager
@@ -72,17 +73,21 @@ class ReadingEngine:
         metrics: Any | None = None,
         data_dir: Path | str | None = None,
         analysis_settings: AnalysisSettings | None = None,
+        speech_settings: SpeechSettings | None = None,
     ):
+        if speech_settings is None and analysis_settings is not None:
+            speech_settings = SpeechSettings.from_analysis(analysis_settings)
         self.analysis_settings = analysis_settings
+        self.speech_settings = speech_settings
         self.tts = tts_manager
         self.processor = text_processor or TextProcessor()
         self.splitter = splitter or TextSplitter()
         self.classifier = classifier or TextClassifier(
-            analysis_settings.content_kind if analysis_settings else "novel"
+            speech_settings.expression.content_kind if speech_settings else "novel"
         )
         self.speaker_extractor = speaker_extractor or SpeakerExtractor()
         self.scene_analyzer = scene_analyzer
-        self.llm = scene_analyzer._backend if scene_analyzer is not None else None
+        self.llm = unwrap_llm(scene_analyzer.llm) if scene_analyzer is not None else None
         self._owns_llm = False
         self.param_mapper = param_mapper or ParamMapper.from_config_file()
         self.data_dir = Path(data_dir or default_data_dir()).expanduser().resolve()
@@ -116,7 +121,7 @@ class ReadingEngine:
             classifier=self.classifier,
             speaker_extractor=self.speaker_extractor,
             scene_analyzer=self.scene_analyzer,
-            analysis_settings=analysis_settings,
+            speech_settings=speech_settings,
         )
 
         self._running = False

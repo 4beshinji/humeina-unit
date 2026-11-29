@@ -141,9 +141,9 @@
   },
   "expected_plan_v2": {
     "schema_version": 2,
-    "plan_id": "plan_b93754731fdaaeba4d46",
+    "plan_id": "plan_c4e7d6af0ff52b940e35",
     "source_fingerprint": "4309e613557483cc6ebc5b3c7847f9e69cffa28caf3bc667f88a480d16bfd2d9",
-    "config_fingerprint": "b93754731fdaaeba4d463a88b7ac01e8a0ada6dcca8ffa6e1ead6b19c5daed9d",
+    "config_fingerprint": "c4e7d6af0ff52b940e35d725d6542a8924f0096d708eeecaeed983dd5e43487a",
     "utterances": [
       {
         "id": "u-0000",

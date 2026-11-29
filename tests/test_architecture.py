@@ -260,3 +260,150 @@ def test_batch_synthesis_facades_keep_empty_config_compatibility(monkeypatch):
 
     assert all(facade.provider is sentinel for facade in facades)
     assert calls == ["voicevox", "voicepeak", "voisona"]
+
+
+# --- ADR-0004: 読み補正・演出・LLM Mount の境界（計画 §2.4） ------------------------------
+
+
+@dataclass(frozen=True)
+class BoundaryRule:
+    """``sources`` 配下のモジュールは ``forbidden`` の module に依存しない."""
+
+    name: str
+    sources: tuple[str, ...]  # SOURCE_ROOT からの相対パス（package または module）
+    forbidden: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class BoundaryException:
+    """移行途中だけ許容する境界違反。所有タスク ID と理由を必ず持つ."""
+
+    relative_path: str
+    module_prefix: str
+    task_id: str
+    reason: str
+
+
+BOUNDARY_RULES = (
+    BoundaryRule(
+        "llm-mount-is-task-neutral",
+        ("llm",),
+        ("yomiage.nlp", "yomiage.core.text", "yomiage.adapters.pronunciation"),
+    ),
+    BoundaryRule("application-uses-llm-port", ("application",), ("yomiage.llm",)),
+    BoundaryRule(
+        "pronunciation-does-not-know-expression",
+        (
+            "application/pronunciation",
+            "ports/pronunciation",
+            "core/pronunciation",
+            "adapters/pronunciation",
+        ),
+        (
+            "yomiage.nlp.scene_analyzer",
+            "yomiage.nlp.speaker",
+            "yomiage.application.voice_parameters",
+            "yomiage.application.expression",
+            "yomiage.ports.expression",
+        ),
+    ),
+    BoundaryRule(
+        "expression-does-not-know-pronunciation",
+        ("application/expression", "ports/expression"),
+        (
+            "yomiage.adapters.pronunciation",
+            "yomiage.nlp.pronunciation",
+            "yomiage.application.pronunciation",
+            "yomiage.ports.pronunciation",
+        ),
+    ),
+)
+
+# 移行中だけ許容する例外。空でない間は所有タスクの完了条件に含める。
+BOUNDARY_EXCEPTIONS: tuple[BoundaryException, ...] = ()
+
+
+def _matches_prefix(module: str, prefix: str) -> bool:
+    return module == prefix or module.startswith(f"{prefix}.")
+
+
+def _boundary_files(source_root: Path, sources: tuple[str, ...]) -> list[Path]:
+    files: set[Path] = set()
+    for source in sources:
+        target = source_root / source
+        if target.is_dir():
+            files.update(target.rglob("*.py"))
+        elif target.with_suffix(".py").is_file():
+            files.add(target.with_suffix(".py"))
+    return sorted(files)
+
+
+def find_boundary_violations(
+    rule: BoundaryRule,
+    source_root: Path = SOURCE_ROOT,
+) -> tuple[ImportViolation, ...]:
+    """規則に反する import を、関数内の遅延 import も含めて AST から集める."""
+
+    source_root = Path(source_root)
+    violations: list[ImportViolation] = []
+    for path in _boundary_files(source_root, rule.sources):
+        _module_name, package_parts = _module_context(path, source_root)
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, (ast.Import, ast.ImportFrom)):
+                continue
+            for module in _iter_imported_modules(node, package_parts):
+                if any(_matches_prefix(module, prefix) for prefix in rule.forbidden):
+                    violations.append(ImportViolation(path, module, node.lineno))
+    return tuple(violations)
+
+
+def _exception_matches(exception: BoundaryException, violation: ImportViolation) -> bool:
+    relative = violation.path.relative_to(REPOSITORY_ROOT).as_posix()
+    return relative == exception.relative_path and _matches_prefix(
+        violation.module, exception.module_prefix
+    )
+
+
+def test_pronunciation_expression_llm_boundaries():
+    """§2.4 の依存規則を満たす。例外は所有タスク ID 付きでのみ許容する."""
+
+    undeclared = [
+        f"[{rule.name}] {violation.format(REPOSITORY_ROOT)}"
+        for rule in BOUNDARY_RULES
+        for violation in find_boundary_violations(rule)
+        if not any(_exception_matches(e, violation) for e in BOUNDARY_EXCEPTIONS)
+    ]
+    assert not undeclared, "\n".join(undeclared)
+
+
+def test_boundary_rules_cover_existing_modules():
+    """規則の対象パスが実在する（パスの綴り違いで検査が空振りしない）."""
+
+    for rule in BOUNDARY_RULES:
+        assert _boundary_files(SOURCE_ROOT, rule.sources), rule.name
+
+
+def test_boundary_exceptions_are_owned_and_not_stale():
+    """例外には BND タスクと理由があり、解消済みの例外は残さない."""
+
+    violations = [v for rule in BOUNDARY_RULES for v in find_boundary_violations(rule)]
+    for exception in BOUNDARY_EXCEPTIONS:
+        assert exception.task_id.startswith("BND-") and exception.reason.strip(), exception
+        assert any(_exception_matches(exception, v) for v in violations), (
+            f"stale boundary exception: {exception}"
+        )
+
+
+def test_llm_mount_reverse_import_is_detected(tmp_path: Path):
+    """接続層から nlp への遅延 import を追加すると検出できる（失敗系）."""
+
+    llm_root = tmp_path / "yomiage" / "llm"
+    llm_root.mkdir(parents=True)
+    (llm_root / "bad.py").write_text(
+        "def f():\n    from ..nlp.llm_utils import extract_json\n    return extract_json\n",
+        encoding="utf-8",
+    )
+    rule = next(r for r in BOUNDARY_RULES if r.name == "llm-mount-is-task-neutral")
+    violations = find_boundary_violations(rule, tmp_path / "yomiage")
+    assert [v.module for v in violations] == ["yomiage.nlp.llm_utils"]

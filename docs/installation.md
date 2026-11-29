@@ -63,16 +63,22 @@ pip install -e ".[slack]"    # pip の場合
 
 ### OpenCode Go（標準クラウドLLM）
 
-`OPENCODE_GO_API_KEY`を環境変数へ設定します。標準モデルはQwen3.8 Flash（Messages API）です。
+`OPENCODE_GO_API_KEY`を環境変数へ設定します。標準モデルはDeepSeek V4.1 Flash
+（`deepseek-v4.1-flash`、Chat Completions API）です。OpenCode Go の Settings > Privacy で Regions に
+Global を選んでいないと DeepSeek 系は使えません（OpenCode Go の文書）。
 
 ```dotenv
 OPENCODE_GO_API_KEY=your-api-key
-OPENCODE_GO_MODEL=qwen3.8-flash
+OPENCODE_GO_MODEL=deepseek-v4.1-flash
 YOMIAGE_LLM_PROVIDER=opencode_go
 ```
 
 実API testは課金を避けるため通常skipされ、`RUN_PAID_LLM_TESTS=1`も指定した場合だけ
 実行されます。OpenCode Goへ送る本文のprivacy条件と利用枠を事前に確認してください。
+
+Claude / Codex の定額契約を使う CLI provider の設定は
+[configuration.md](configuration.md) を参照してください。実 CLI を呼ぶ test は
+`RUN_SUBSCRIPTION_LLM_TESTS=1` を指定し、CLI がログイン済みの場合だけ実行されます。
 
 ### llama.cpp（明示的に有効化するローカルLLM）
 
@@ -120,8 +126,8 @@ docker compose \
 
 ### Gemini API（オプションfallback）
 
-ローカルProviderが失敗した場合の明示fallbackとして利用できる。`yomiage news`系コマンドでは
-`--gemini-key`（または`GEMINI_API_KEY`）で有効化される。
+設定したLLM（OpenCode Go またはローカル）が使えない場合の明示fallbackとして利用できる。
+`yomiage news`では`--gemini-key`（または`GEMINI_API_KEY`）を渡すと fallback 先に追加される。
 
 ```
 GEMINI_API_KEY=your-gemini-api-key
@@ -190,8 +196,8 @@ sudo apt install ffmpeg
 | `VOISONA_USERNAME` | VoiSona使用時 | VoiSona Talk のユーザー名 |
 | `VOISONA_PASSWORD` | VoiSona使用時 | VoiSona Talk のパスワード |
 | `VOICEVOX_URL` | VOICEVOX使用時 | VOICEVOX Engine のURL |
-| `LLAMA_CPP_URL` | 標準LLM使用時 | llama-serverのOpenAI互換URL |
-| `LLAMA_CPP_MODEL` | 標準LLM使用時 | API上のmodel alias |
+| `LLAMA_CPP_URL` | ローカルLLM使用時 | llama-serverのOpenAI互換URL |
+| `LLAMA_CPP_MODEL` | ローカルLLM使用時 | API上のmodel alias |
 | `LLAMA_MODEL_PATH` | llama-server起動時 | GGUFの絶対path |
 | `YOMIAGE_LLM_GPU_DEVICE` | ROCm使用時 | 明示的なROCm GPU index |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | rollback時のみ | 旧Ollama互換設定 |
@@ -219,8 +225,8 @@ curl -u "$VOISONA_USERNAME:$VOISONA_PASSWORD" \
 # 読み上げテスト
 uv run yomiage read "https://www.aozora.gr.jp/cards/000879/files/127_15260.html" -p voicevox
 
-# テスト実行
-uv run python -m pytest -q
+# テスト実行（CI と同じ範囲）
+uv run python -m pytest -q -m "not e2e and not packaging"
 ```
 
 ## 開発環境
@@ -229,8 +235,8 @@ uv run python -m pytest -q
 # lint
 uv run python -m ruff check src/ tests/
 
-# テスト
-uv run pytest -v
+# テスト（.venv の shebang が古いことがあるため python -m 経由）
+uv run python -m pytest -q -m "not e2e and not packaging"
 
 # 型チェック（オプション）
 uv pip install mypy

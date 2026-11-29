@@ -1,4 +1,8 @@
-"""確認済みの共通・作品辞書と、未確認候補のYAML保存。単一更新元向け。"""
+"""確認済みの共通・作品辞書（YAML、schema_version 2）。単一更新元向け。
+
+人が直接編集する資産なので YAML のまま保存する。v1 ファイルも読み込め、書き込みは v2。
+未確認の LLM 回答は回答ストア（``adapters.pronunciation.answer_store``）が持つ。
+"""
 
 from __future__ import annotations
 
@@ -12,6 +16,10 @@ import yaml
 
 from ...core.text import ReadingSpan, TextDocument
 
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMA_VERSIONS = frozenset({1, 2})
+DICTIONARY_ORIGINS = frozenset({"manual", "proposal"})
+
 
 @dataclass(frozen=True)
 class DictionaryEntry:
@@ -21,6 +29,10 @@ class DictionaryEntry:
     version: str = "1"
     before: str | None = None
     after: str | None = None
+    #: 任意のアクセント位置。エンジン辞書同期で使う。人が入力したときだけ持つ（v2）。
+    accent: int | None = None
+    #: ``manual``（人が書いた）/ ``proposal``（回答ストアから昇格した）。監査用（v2）。
+    origin: str = "manual"
 
     def __post_init__(self) -> None:
         for name in ("id", "surface", "reading", "version"):
@@ -29,20 +41,41 @@ class DictionaryEntry:
         for name in ("before", "after"):
             if getattr(self, name) is not None and not isinstance(getattr(self, name), str):
                 raise ValueError(f"dictionary {name} must be a literal string")
+        if self.accent is not None and (type(self.accent) is not int or self.accent < 0):
+            raise ValueError("dictionary accent must be a non-negative integer")
+        if self.origin not in DICTIONARY_ORIGINS:
+            raise ValueError(f"unknown dictionary origin: {self.origin}")
 
 
 class PronunciationDictionary:
     """大小文字と前後のリテラル条件を区別する。LLM候補は読み込まない。"""
 
-    def __init__(self, common: Path | str | None = None, work: Path | str | None = None):
+    def __init__(
+        self,
+        common: Path | str | None = None,
+        work: Path | str | None = None,
+        *,
+        work_dir: Path | str | None = None,
+    ):
         self.paths = [(Path(p), scope) for p, scope in ((common, "common"), (work, "work")) if p]
+        #: 作品辞書を明示しないとき、``work_key`` ごとの作品辞書を置くディレクトリ。
+        self.work_dir = Path(work_dir) if work_dir is not None and work is None else None
+
+    def work_path(self, work_key: str) -> Path | None:
+        """``work_key`` の既定の作品辞書パス（明示の作品辞書があれば ``None``）。"""
+
+        if self.work_dir is None:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", work_key) or work_key.startswith("."):
+            raise ValueError("work key must be a safe file name")
+        return self.work_dir / f"{work_key}.yaml"
 
     @staticmethod
     def load(path: Path) -> tuple[DictionaryEntry, ...]:
         if not path.exists():
             return ()
         raw = yaml.safe_load(path.read_text(encoding="utf-8"))
-        if not isinstance(raw, dict) or raw.get("schema_version") != 1:
+        if not isinstance(raw, dict) or raw.get("schema_version") not in SUPPORTED_SCHEMA_VERSIONS:
             raise ValueError(f"invalid pronunciation dictionary: {path}")
         if raw.get("status", "confirmed") != "confirmed":
             raise ValueError("unconfirmed proposals cannot be used as a dictionary")
@@ -58,7 +91,7 @@ class PronunciationDictionary:
         if len({e.id for e in entries}) != len(entries):
             raise ValueError("duplicate dictionary entry id")
         payload = {
-            "schema_version": 1,
+            "schema_version": SCHEMA_VERSION,
             "status": "confirmed" if confirmed else "proposed",
             "entries": [asdict(entry) for entry in entries],
         }
@@ -74,9 +107,25 @@ class PronunciationDictionary:
         finally:
             Path(temporary).unlink(missing_ok=True)
 
-    def apply(self, document: TextDocument) -> TextDocument:
+    @classmethod
+    def append(cls, path: Path, entries: list[DictionaryEntry]) -> None:
+        """確認済み辞書へ追記する。id 重複・未確認ファイルなら何も書き換えずに拒否する。"""
+
+        path = Path(path)
+        existing = cls.load(path)  # 未確認・壊れたファイルはここで ValueError
+        known = {entry.id for entry in existing}
+        duplicated = sorted(known.intersection(entry.id for entry in entries))
+        if duplicated or len({entry.id for entry in entries}) != len(entries):
+            raise ValueError(f"duplicate dictionary entry id: {', '.join(duplicated) or 'new'}")
+        cls.save(path, [*existing, *entries])
+
+    def apply(self, document: TextDocument, *, work_key: str | None = None) -> TextDocument:
         candidates: list[ReadingSpan] = []
-        for path, scope in self.paths:
+        paths = list(self.paths)
+        work_path = self.work_path(work_key) if work_key else None
+        if work_path is not None:
+            paths.append((work_path, "work"))
+        for path, scope in paths:
             for entry in self.load(path):
                 for match in re.finditer(re.escape(entry.surface), document.original):
                     a, b = match.span()

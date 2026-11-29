@@ -105,6 +105,15 @@ POST /synthesis?speaker=47 (body: query) → WAV bytes
 
 2段階のAPI呼び出し。WAVバイトがそのまま返る。
 
+### 読みの probe と辞書同期
+
+- `pronunciation.probe` が有効な batch 分析と `dict scan --provider voicevox` は、`POST /accent_phrases`
+  の mora 列から各箇所のエンジンの読みを取り、`store_dir/engine_readings.sqlite3` に engine の版ごとに
+  記録する。合成時は、辞書・LLM 由来の読みのうちこの記録と一致するものを置換せず、エンジン自身の
+  アクセントを残す（明示・ルビ由来の読みは常に置換）。
+- `yomiage dict sync --provider voicevox` は確認済み辞書の surface 項目を `/user_dict_word` へ登録する。
+  既定の優先度で登録するので、エンジンが既知の語の読みは変わらない（[CLI](cli-reference.md)）。
+
 ### デフォルトスピーカー
 
 | トーン | スピーカーID | ボイス |
